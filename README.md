@@ -10,9 +10,12 @@
 ---
 
 
-<p align="center">
-  <img src="assets/architecture.svg" alt="NetSpoof-Defense Red-Blue Architecture" width="92%" />
-</p>
+```mermaid
+flowchart LR
+    A[Red Engine<br/>ARP / 802.11 / DNS Spoof] --> B[Isolated Wire Ingestion<br/>AF_PACKET / ESP32 Sniffer]
+    B --> C[Stateful IP-MAC Binding<br/>Anomaly State Machine]
+    C --> D[Sub-ms Detection &amp;<br/>Automated Mitigation]
+```
 
 ## 🏗️ Architecture
 
