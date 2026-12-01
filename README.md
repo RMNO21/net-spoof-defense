@@ -9,6 +9,11 @@
 
 ---
 
+
+<p align="center">
+  <img src="assets/architecture.svg" alt="NetSpoof-Defense Red-Blue Architecture" width="92%" />
+</p>
+
 ## 🏗️ Architecture
 
 ```

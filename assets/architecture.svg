@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 310" width="920" height="310">
+  <rect width="920" height="310" rx="16" fill="#090d16" stroke="#1e293b" stroke-width="2"/>
+  <text x="460" y="34" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="16" font-weight="700" text-anchor="middle">NETSPOOF-DEFENSE — ADVERSARIAL L2/L7 SPOOFING &amp; STATE-MACHINE MITIGATION</text>
+
+  <rect x="35" y="68" width="400" height="195" rx="12" fill="#180f14" stroke="#ef4444" stroke-width="1.5"/>
+  <text x="235" y="96" fill="#f87171" font-family="system-ui, sans-serif" font-size="14" font-weight="700" text-anchor="middle">🔴 Red Engine (Offensive Analysis Core)</text>
+  <text x="55" y="126" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="12">1. Bi-Directional ARP Poisoner (Gratuitous &amp; Unsolicited)</text>
+  <text x="55" y="150" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="12">2. 802.11 Deauthentication &amp; Evil-Twin Probe Crafting</text>
+  <text x="55" y="174" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="12">3. DNS / DHCP Spoofing &amp; MITM Injection Vectors</text>
+  <text x="55" y="198" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="12">4. Isolated Linux veth / netns Testbed Harness</text>
+  <text x="235" y="238" fill="#fca5a5" font-family="system-ui, sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">Controlled Adversarial Telemetry Generation</text>
+
+  <rect x="485" y="68" width="400" height="195" rx="12" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="685" y="96" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="14" font-weight="700" text-anchor="middle">🔵 Blue Engine (Real-Time Mitigation Core)</text>
+  <text x="505" y="126" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="12">1. Isolated Wire Ingestion (AF_PACKET / socketpair / libpcap)</text>
+  <text x="505" y="150" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="12">2. ESP32 Passive 802.11 Sniffer Firmware Integration</text>
+  <text x="505" y="174" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="12">3. Stateful IP-MAC Binding &amp; Anomaly State Machine</text>
+  <text x="505" y="198" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="12">4. Sub-Millisecond Detection &amp; Automated Quarantine</text>
+  <text x="685" y="238" fill="#34d399" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700" text-anchor="middle">20 Tests Passing • IEEE Paper &amp; Latency Benchmarks</text>
+</svg>
