@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this software or cite the accompanying paper, please cite it as below."
+title: "NetSpoof-Defense: Adversarial Network Spoofing Analysis & Real-Time State-Machine Mitigation"
+authors:
+  - alias: RMNO21
+    email: tondroraman83@gmail.com
+version: 0.1.0
+date-released: 2026-11-26
+license: Apache-2.0
+repository-code: "https://github.com/RMNO21/net-spoof-defense"
+url: "https://github.com/RMNO21/net-spoof-defense"
+keywords:
+  - network security
+  - ARP spoofing
+  - DNS cache poisoning
+  - 802.11 beacon monitoring
+  - state-machine defense
