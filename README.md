@@ -104,6 +104,6 @@ python3 benchmarks/benchmark_wireless_ingestion.py
 - IEEE manuscript: [`paper/paper.md`](paper/paper.md) and [`paper/paper.tex`](paper/paper.tex)
 
 ## 👤 Author
-**RMNO21**  
+**Raman Tondro** (`RMNO21`)  
 Email: [tondroraman83@gmail.com](mailto:tondroraman83@gmail.com)  
 GitHub: [@RMNO21](https://github.com/RMNO21)

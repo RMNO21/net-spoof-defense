@@ -12,7 +12,7 @@
 
 \title{Adversarial Network Spoofing: From Precision Packet Crafting to Real-Time State-Machine Mitigation}
 
-\author{\IEEEauthorblockN{RMNO21}
+\author{\IEEEauthorblockN{Raman Tondro}
 \IEEEauthorblockA{\textit{Network \& Systems Security Research} \\
 tondroraman83@gmail.com}
 }
@@ -33,14 +33,14 @@ Address Resolution Protocol (ARP, RFC 826) and Domain Name System (DNS, RFC 1035
 \section{Adversarial Threat Model}
 Let $H_G = \langle \text{IP}_G, \text{MAC}_G \rangle$ represent the legitimate gateway and $H_V = \langle \text{IP}_V, \text{MAC}_V \rangle$ represent the victim host. The attacker transmits an unsolicited ARP reply:
 \begin{equation}
-P_{\text{poison}} = \text{ARP}_{\text{reply}}(\text{sip}=\text{IP}_G, \text{smac}=\text{MAC}_A, \text{tip}=\text{IP}_V, \text{tmac}=\text{MAC}_V)
+\resizebox{0.96\columnwidth}{!}{$P_{\text{poison}} = \text{ARP}_{\text{reply}}(\text{sip}=\text{IP}_G, \text{smac}=\text{MAC}_A, \text{tip}=\text{IP}_V, \text{tmac}=\text{MAC}_V)$}
 \end{equation}
 This forces the victim cache to associate the gateway IP with the attacker's MAC address $\text{MAC}_A$. For DNS spoofing, the attacker races the upstream resolver on a sniffed 16-bit Transaction ID ($\text{TxID}$) such that $t(R_{\text{forged}}) < t(R_{\text{auth}})$.
 
 \section{State Machine Defense \& Wire Ingestion}
 The anomaly score $S_{\text{ARP}}(p) \in [0, 1]$ is computed dynamically:
 \begin{equation}
-S_{\text{ARP}}(p) = \min\left(1.0,\; \alpha \cdot \mathbb{I}_{\text{gateway}}(p) + \beta \cdot \mathbb{I}_{\text{conflict}}(p) + \gamma \cdot \Psi_{\text{rate}}(p)\right)
+\resizebox{0.96\columnwidth}{!}{$S_{\text{ARP}}(p) = \min\left(1.0,\; \alpha \cdot \mathbb{I}_{\text{gateway}}(p) + \beta \cdot \mathbb{I}_{\text{conflict}}(p) + \gamma \cdot \Psi_{\text{rate}}(p)\right)$}
 \end{equation}
 Where $\mathbb{I}_{\text{gateway}}$ enforces authoritative gateway bindings ($\alpha = 0.90$), $\mathbb{I}_{\text{conflict}}$ tracks historical MAC shifts ($\beta = 0.70$), and $\Psi_{\text{rate}}$ penalizes unsolicited gratuitous bursts. Upon detecting $S_{\text{ARP}} \ge \tau$ ($\tau = 0.75$), corrective gratuitous frames are serialized into Ethernet II + RFC 826 wire bytes and emitted onto the active sink.
 
@@ -54,6 +54,7 @@ Table~\ref{tab:eval} summarizes single-thread Python 3.14.4 benchmarks measured 
 \begin{table}[htbp]
 \caption{NetSpoof-Defense Wire \& Wireless Ingestion Latency}
 \begin{center}
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{lcccc}
 \toprule
 \textbf{Pipeline Mode} & \textbf{Mean ($\mu$s)} & \textbf{P99 ($\mu$s)} & \textbf{Throughput} & \textbf{Det.} \\
@@ -67,6 +68,7 @@ Radiotap PCAP (DLT 127) & 2.81 & 6.71 & 86,585 frm/s & 100\% \\
 ESP32 UART (Sim) & 2.67 & 4.98 & 121,691 frm/s & 100\% \\
 \bottomrule
 \end{tabular}
+}
 \label{tab:eval}
 \end{center}
 \end{table}

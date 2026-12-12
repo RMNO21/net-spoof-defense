@@ -1,6 +1,6 @@
 # Adversarial Network Spoofing: From Precision Packet Crafting to Real-Time State-Machine Mitigation
 
-**Author**: RMNO21 (`tondroraman83@gmail.com`)  
+**Author**: Raman Tondro (RMNO21) (`tondroraman83@gmail.com`)  
 **Target Submission**: IEEE Transactions on Network and Service Management / IEEE S&P Workshop  
 
 ---
