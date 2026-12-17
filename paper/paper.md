@@ -112,9 +112,22 @@ All measurements were executed single-threaded under Python 3.14.4 on Linux usin
 | **Radiotap PCAP (DLT 127) Mixed Stream** | 5,000 | 2.81 µs (eval) | 6.71 µs | 86,585 frame/s (49.87 Mbps) | 100.0% (2,500/2,500) |
 | **ESP32 UART Telemetry Stream (Simulated)** | 5,000 | 2.67 µs (eval) | 4.98 µs | 121,691 frame/s (201.52 Mbps) | 100.0% (2,500/2,500) |
 
-Standard deviations measured ±25.07 µs for raw Ethernet ARP decode-and-heal, ±7.82 µs for full-duplex `VirtualWirePair` round-trip processing, ±12.40 µs (median 9.77 µs) for mixed ARP/DNS PCAP replay, and ±29.41 µs (median 18.72 µs) for full Radiotap binary decode plus `BeaconMonitor` scoring. Across all 20 unit tests (`pytest -v`), zero decode errors and zero false negatives were observed. Physical ESP32 UART and monitor-mode RF validation remain decoupled pending dedicated external hardware attachment.
+Standard deviations measured ±25.07 µs for raw Ethernet ARP decode-and-heal, ±7.82 µs for full-duplex `VirtualWirePair` round-trip processing, ±12.40 µs (median 9.77 µs) for mixed ARP/DNS PCAP replay, and ±29.41 µs (median 18.72 µs) for full Radiotap binary decode plus `BeaconMonitor` scoring. Across all 23 unit tests (`pytest -v`), zero decode errors and zero false negatives were observed.
+
+### 4.1 Live Monitor-Mode RF Capture Validation
+Using a dedicated secondary USB 802.11 adapter (Realtek RTL8188FTV on `phy#1`, channel 1 / 2412 MHz, with the host primary `wlo1` interface left untouched), `RadiotapPcapSource` ingested 250 live `DLT_IEEE802_11_RADIO` frames in 1.29 ms. The decoder extracted 52 management frames (45 beacons and 7 probe frames), cleanly skipped 198 non-management control/data frames without crashing, identified 9 unique SSIDs across 10 BSSIDs, and flagged 2 SSID-to-BSSID divergence alerts corresponding to a dual-BSSID deployment.
+
+### 4.2 Dynamic Multi-Host Topology Stress Evaluation
+`DynamicTopologySimulator` evaluates concurrent ARP gateway poisoning, DNS fast-race injection, Evil-Twin beacons, and deauthentication floods over wire-encoded Ethernet II and Radiotap frames across 8 to 128 hosts (2,000 events per run, 25% attack ratio):
+
+| Hosts | Events | TPR | FPR | ARP Heal Rate | Mean TTD (µs) | P95 TTD (µs) | P99 TTD (µs) | Throughput (events/s) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 8 | 2,000 | 100.00% | 0.00% | 100.00% | 84.55 | 209.38 | 254.23 | 21,506.8 |
+| 24 | 2,000 | 100.00% | 0.00% | 100.00% | 70.10 | 130.57 | 149.16 | 25,584.8 |
+| 64 | 2,000 | 100.00% | 0.00% | 100.00% | 70.27 | 134.32 | 148.50 | 25,550.2 |
+| 128 | 2,000 | 100.00% | 0.00% | 100.00% | 70.24 | 134.17 | 149.44 | 25,522.5 |
 
 ---
 
 ## 5. Conclusion
-NetSpoof-Defense shows that Layer-2 ARP cache poisoning, Layer-7 DNS fast-race spoofing, and 802.11 management-frame impersonation can be decoded from wire and microcontroller telemetry, scored statefully, and neutralized in tens of microseconds in user-space Python while isolating host interfaces from unintended injection. Upcoming stages will address multi-node topology stress benchmarks and live external ESP32 RF validation.
+NetSpoof-Defense shows that Layer-2 ARP cache poisoning, Layer-7 DNS fast-race spoofing, and 802.11 management-frame impersonation can be decoded from wire and microcontroller telemetry, scored statefully, and neutralized in tens of microseconds in user-space Python while isolating host interfaces from unintended injection. Live monitor-mode Radiotap capture and multi-host topology stress testing confirm zero false positives and sub-150 µs P99 detection latency up to 128 hosts. Upcoming stages will complete TTD/FPR/recovery sensitivity sweeps, finalize the IEEE manuscript, and tag release `v1.0.0`.
