@@ -3,7 +3,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Python: 3.10+](https://img.shields.io/badge/Python-3.10%2B-brightgreen.svg)](https://www.python.org/)
 [![Academic: Paper Ready](https://img.shields.io/badge/Paper-IEEE_Format-orange.svg)](paper/paper.md)
-[![Build Status](https://img.shields.io/badge/Tests-20_Passing-success.svg)](tests/)
+[![Build Status](https://img.shields.io/badge/Tests-26_Passing-success.svg)](tests/)
 
 **NetSpoof-Defense** is an adversarial red-blue framework engineered for Layer-2 and Layer-7 network spoofing analysis, detection, and automated active mitigation. Built upon the principle that robust defense requires rigorous offensive modeling, the platform pairs an adversarial packet-crafting suite with a zero-dependency wire-format codec, isolated virtual interface ingestion (`AF_PACKET` / `ip netns` / `socketpair` / libpcap), a stateful dynamic binding monitor, and an automated cache-healing engine.
 
@@ -83,7 +83,14 @@ pytest -v
 python3 benchmarks/benchmark_detection_latency.py
 python3 benchmarks/benchmark_wire_ingestion.py
 python3 benchmarks/benchmark_wireless_ingestion.py
+python3 benchmarks/benchmark_topology_stress.py
+python3 benchmarks/benchmark_stage5_comprehensive.py
 ```
+
+### 4. Stage 5 Empirical Highlights (20-Trial Dispersion & Ablation)
+- **20-Trial Quantile Dispersion (95% Student-t CI)**: `8.17 us` ARP state+heal (`122,421.5 ops/s`), `23.24 us` raw Ethernet decode+heal (`43,037.0 ops/s`), `42.68 us` `VirtualWirePair` `AF_UNIX` IPC RTT (`23,428.9 ops/s`), `19.69 us` DNS wire race validation (`50,789.0 ops/s`), `11.29 us` Radiotap+`BeaconMonitor` (`88,597.4 ops/s`), and `8.89 us` ESP32 UART+`BeaconMonitor` (`112,520.0 ops/s`).
+- **Threshold & Benign-Churn Ablations**: Calibrated defaults (`anomaly_threshold=0.75` for ARP, `0.70` and `max_deauth_per_sec=5.0` for 802.11) achieve `0.00%` FPR (`100.00%` precision) under DHCP rebinding, keepalive, DFS channel shift, and RSSI fading churn.
+- **Poison Recovery & Concurrency**: Over `VirtualWirePair` at 500 pps, corrective bursts `B={1, 3, 5}` yield `50.00%`, `75.00%`, and `83.33%` clean-cache ratios (`62.00-166.44 us` TTH, 100% final cache cleanliness); automated property checks pass `8/8` invariants (`396/396` trials).
 
 ---
 

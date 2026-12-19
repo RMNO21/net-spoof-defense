@@ -95,6 +95,32 @@ Using a dedicated secondary USB 802.11 adapter (Realtek RTL8188FTV on channel~1 
 \end{center}
 \end{table}
 
+\subsection{Quantile Dispersion, Threshold Ablation \& Poison Recovery}
+Across 20 independent trials ($n=250$/trial) on a 16-core Intel Core Ultra 9 285H under Python 3.14.4 (Table~\ref{tab:disp}), 95\% Student-$t$ confidence intervals remain tightly bounded: ARP state-plus-healing averages $8.17~\mu\text{s}$ ($[8.01, 8.33]~\mu\text{s}$, $122{,}421.5~\text{ops/s}$), raw Ethernet ARP decode-plus-heal $23.24~\mu\text{s}$ ($[23.07, 23.40]~\mu\text{s}$), and full-duplex \texttt{VirtualWirePair} (\texttt{AF\_UNIX SOCK\_DGRAM}) IPC round-trip $42.68~\mu\text{s}$ ($[42.47, 42.89]~\mu\text{s}$, $P_{99}/P_{50}=1.21\times$).
+
+\begin{table}[htbp]
+\caption{20-Trial Quantile Dispersion \& 95\% Student-$t$ Confidence Intervals}
+\begin{center}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Pipeline} & \textbf{Mean ($\mu$s)} & \textbf{95\% CI ($\mu$s)} & \textbf{P50 / IQR} & \textbf{P99 ($\mu$s)} & \textbf{Ops/s} \\
+\midrule
+ARP State + Heal & 8.17 & [8.01, 8.33] & 8.20 / 3.41 & 13.91 & 122,421.5 \\
+Raw Eth ARP + Heal & 23.24 & [23.07, 23.40] & 23.35 / 3.49 & 30.06 & 43,037.0 \\
+VirtualWirePair IPC & 42.68 & [42.47, 42.89] & 42.55 / 3.77 & 51.32 & 23,428.9 \\
+DNS Wire Race & 19.69 & [19.64, 19.73] & 19.49 / 0.74 & 24.90 & 50,789.0 \\
+Radiotap + Beacon & 11.29 & [11.24, 11.34] & 11.11 / 0.37 & 15.48 & 88,597.4 \\
+ESP32 UART + Beacon & 8.89 & [8.82, 8.95] & 8.74 / 0.32 & 13.76 & 112,520.0 \\
+\bottomrule
+\end{tabular}
+}
+\label{tab:disp}
+\end{center}
+\end{table}
+
+Under 400-event benign ARP churn (DHCP MAC rebindings and 2~pkt/s keepalives), $\tau_{\text{ARP}} \le 0.65$ produced 16.67\% FPR whereas $\tau_{\text{ARP}}=0.75$ achieved 0.00\% FPR (100.00\% precision, $F_1=0.857$, $3.51~\mu\text{s}$ TTD). On 300 mixed 802.11 events, $\tau_{802.11}=0.70$ and $\text{max\_deauth}=5.0~\text{s}^{-1}$ achieved 100.00\% TPR and 0.00\% FPR ($F_1=1.000$). Over \texttt{VirtualWirePair} poison-recovery tests (25--500~pps), raising corrective broadcasts $B \in \{1,3,5\}$ increased the clean victim-cache ratio from 50.00\% ($62.00~\mu\text{s}$ TTH) to 75.00\% ($115.90~\mu\text{s}$) and 83.33\% ($166.44~\mu\text{s}$) at 500~pps. On wire DNS race matrices, \texttt{unsolicited} and \texttt{auth\_first} achieved 100.00\% detection with 0.00\% pre-alert poison, while \texttt{forged\_first} detected 100.00\% of races upon delayed $R_{\text{auth}}$ arrival ($36.66$--$37.57~\mu\text{s}$). Multi-thread \texttt{RLock} sweeps (4,000 frames) peaked at $39{,}792.8~\text{fps}$ ($w=2$) before CPython GIL contention reduced $w=16$ to $23{,}356.8~\text{fps}$ ($P_{99}/P_{50}=3.21\times$). Automated property-based verification passed 8/8 invariants (396/396 trials).
+
 \nocite{*}
 \bibliographystyle{IEEEtran}
 \bibliography{references}

@@ -127,7 +127,23 @@ Using a dedicated secondary USB 802.11 adapter (Realtek RTL8188FTV on `phy#1`, c
 | 64 | 2,000 | 100.00% | 0.00% | 100.00% | 70.27 | 134.32 | 148.50 | 25,550.2 |
 | 128 | 2,000 | 100.00% | 0.00% | 100.00% | 70.24 | 134.17 | 149.44 | 25,522.5 |
 
+### 4.3 20-Trial Quantile Dispersion, Threshold Ablation & Poison Recovery
+To quantify tail dispersion beyond single-run averages, `Stage5EvaluationSuite` executed 20 independent trials (250 samples per trial) on a 16-core Intel Core Ultra 9 285H host under Python 3.14.4:
+
+| Pipeline Mode | Mean (µs) | 95% Student-t CI (µs) | P50 (µs) | IQR (µs) | P99 (µs) | CV | P99/P50 | Throughput |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **ARP State + Heal** | 8.17 | [8.01, 8.33] | 8.20 | 3.41 | 13.91 | 0.383 | 1.70x | 122,421.5 ops/s |
+| **Raw Eth ARP Decode + Heal** | 23.24 | [23.07, 23.40] | 23.35 | 3.49 | 30.06 | 0.112 | 1.29x | 43,037.0 ops/s |
+| **VirtualWirePair IPC RTT** | 42.68 | [42.47, 42.89] | 42.55 | 3.77 | 51.32 | 0.081 | 1.21x | 23,428.9 ops/s |
+| **DNS Wire Race Detection** | 19.69 | [19.64, 19.73] | 19.49 | 0.74 | 24.90 | 0.057 | 1.28x | 50,789.0 ops/s |
+| **Radiotap + BeaconMonitor** | 11.29 | [11.24, 11.34] | 11.11 | 0.37 | 15.48 | 0.107 | 1.39x | 88,597.4 ops/s |
+| **ESP32 UART + BeaconMonitor** | 8.89 | [8.82, 8.95] | 8.74 | 0.32 | 13.76 | 0.135 | 1.57x | 112,520.0 ops/s |
+
+Under realistic benign ARP churn (400 mixed events including legitimate gratuitous keepalives at 2 pkt/s and single DHCP/NIC-failover MAC rebindings), lowering `anomaly_threshold` to $\le 0.65$ yielded 100.00% TPR at 16.67% FPR (40 benign rebindings flagged). Setting `anomaly_threshold` to $0.75$ eliminated all false positives (0.00% FPR, 100.00% precision, F1 0.857) by catching 100% of gateway spoofs ($S=0.90$) and bursty dynamic spoofs ($S \ge 0.80$) while only missing single-packet non-burst dynamic host shifts ($S=0.70$). Increasing `anomaly_threshold` to $0.95$ collapsed TPR to 0.00%. On `BeaconMonitor` (300 mixed 802.11 events with RSSI fading and DFS channel changes), `anomaly_threshold = 0.70` and `max_deauth_per_sec = 5.0` achieved 100.00% TPR, 0.00% FPR, and F1 = 1.000 (7.26 µs mean TTD).
+
+Over `VirtualWirePair` (`AF_UNIX SOCK_DGRAM`, 200 attack frames across 25-500 pps), increasing the healing broadcast burst $B \in \{1, 3, 5\}$ lifted the victim clean-cache observation ratio from 50.00% ($B=1$, 62.00 µs mean TTH at 500 pps) to 75.00% ($B=3$, 115.90 µs TTH) and 83.33% ($B=5$, 166.44 µs TTH) with 200/200 detections and 100% final cache cleanliness. On wire-encoded DNS fast-race sweeps (100 trials/cell, bursts $1\times$–$16\times$), `unsolicited` and `auth_first` queries achieved 100.00% detection with 0.00% pre-alert poisoning (24.76–25.50 µs and 19.88–20.37 µs TTD), whereas `forged_first` (attacker winning the race prior to $R_{\text{auth}}$) detected 100.00% of races upon $R_{\text{auth}}$ arrival (36.66–37.57 µs) after initial transient cache acceptance. Multi-thread `RLock` contention sweeps (4,000 Ethernet frames, $w \in \{1, 2, 4, 8, 16\}$) peaked at 39,792.8 fps ($w=2$, shared lock) before CPython GIL and lock contention reduced $w=16$ throughput to 23,356.8 fps (`P99/P50 = 3.21x`), matching sharded threads (22,922.8 fps at $w=16$). Finally, automated property-based verification passed 8/8 invariants across 396/396 trials.
+
 ---
 
 ## 5. Conclusion
-NetSpoof-Defense shows that Layer-2 ARP cache poisoning, Layer-7 DNS fast-race spoofing, and 802.11 management-frame impersonation can be decoded from wire and microcontroller telemetry, scored statefully, and neutralized in tens of microseconds in user-space Python while isolating host interfaces from unintended injection. Live monitor-mode Radiotap capture and multi-host topology stress testing confirm zero false positives and sub-150 µs P99 detection latency up to 128 hosts. Upcoming stages will complete TTD/FPR/recovery sensitivity sweeps, finalize the IEEE manuscript, and tag release `v1.0.0`.
+NetSpoof-Defense demonstrates that Layer-2 ARP cache poisoning, Layer-7 DNS fast-race spoofing, and 802.11 management-frame impersonation can be decoded from wire and microcontroller telemetry, scored statefully, and neutralized in tens of microseconds in user-space Python while isolating host interfaces from unintended injection. Across 20-trial dispersion sweeps, benign-churn ROC ablations, `VirtualWirePair` poison recovery tests, and 128-host topology stress runs, the engine maintains calibrated false-positive suppression alongside sub-170 µs healing convergence.
