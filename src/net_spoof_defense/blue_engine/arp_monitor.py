@@ -3,6 +3,7 @@ Stateful Dynamic ARP Monitor and Anomaly Scoring Engine.
 """
 
 from typing import Dict, Optional, Tuple
+import threading
 import time
 import uuid
 from net_spoof_defense.models import ArpPacketData, SpoofAlert, AttackType, MitigationStatus
@@ -22,12 +23,17 @@ class ArpMonitor:
         self.ip_mac_table: Dict[str, Dict] = {}
         # Unsolicited rate tracker: ip -> list of timestamps
         self.unsolicited_history: Dict[str, list] = {}
+        self._lock = threading.RLock()
 
     def process_packet(self, pkt: ArpPacketData) -> Tuple[float, Optional[SpoofAlert]]:
         """
         Evaluates an ARP packet and computes anomaly score S_arp in [0, 1].
         Returns (score, Optional[SpoofAlert]).
         """
+        with self._lock:
+            return self._process_packet_locked(pkt)
+
+    def _process_packet_locked(self, pkt: ArpPacketData) -> Tuple[float, Optional[SpoofAlert]]:
         ip = pkt.sender_ip
         mac = pkt.sender_mac.lower()
         now = pkt.timestamp

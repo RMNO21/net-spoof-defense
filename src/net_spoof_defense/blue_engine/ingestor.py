@@ -211,7 +211,7 @@ class PacketIngestor:
                     stats.dns_responses += 1
                 _, alert = self.dns_validator.validate_response(pkt)
                 if alert is not None:
-                    self.mitigation_engine.mitigation_log.append(alert)
+                    self.mitigation_engine.record_alert(alert)
             else:
                 if stats is not None:
                     stats.dns_queries += 1
@@ -248,7 +248,7 @@ class PacketIngestor:
 
         _, alert = self.beacon_monitor.process_frame(frame)
         if alert is not None:
-            self.mitigation_engine.mitigation_log.append(alert)
+            self.mitigation_engine.record_alert(alert)
 
         elapsed_us = (time.perf_counter() - t0) * 1_000_000.0
         if stats is not None:

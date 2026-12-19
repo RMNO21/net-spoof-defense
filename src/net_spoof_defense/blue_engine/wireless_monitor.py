@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import os
+import threading
 import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Protocol, Tuple, runtime_checkable
@@ -178,17 +179,19 @@ class BeaconMonitor:
         self.trusted_aps: Dict[str, Dict[str, Any]] = trusted_aps or {}
         self.ap_profiles: Dict[str, _ApProfile] = {}
         self.deauth_history: Dict[str, List[float]] = {}
+        self._lock = threading.RLock()
 
     def process_frame(self, frame: WirelessFrameData) -> Tuple[float, Optional[SpoofAlert]]:
         """Evaluate an 802.11 management frame and return `(score, Optional[SpoofAlert])`."""
-        now = frame.timestamp
-        bssid = frame.bssid.lower()
-        src_mac = frame.src_mac.lower()
+        with self._lock:
+            now = frame.timestamp
+            bssid = frame.bssid.lower()
+            src_mac = frame.src_mac.lower()
 
-        if frame.frame_subtype in ("deauth", "disassoc"):
-            return self._score_deauth(frame, bssid, src_mac, now)
+            if frame.frame_subtype in ("deauth", "disassoc"):
+                return self._score_deauth(frame, bssid, src_mac, now)
 
-        return self._score_beacon(frame, bssid, now)
+            return self._score_beacon(frame, bssid, now)
 
     def _score_deauth(
         self,

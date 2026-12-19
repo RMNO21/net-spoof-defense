@@ -3,6 +3,7 @@ DNS Response Integrity and Transaction Race Validator.
 """
 
 from typing import Dict, Optional, Tuple
+import threading
 import time
 import uuid
 from net_spoof_defense.models import DnsPacketData, SpoofAlert, AttackType, MitigationStatus
@@ -18,6 +19,7 @@ class DnsValidator:
         self.config = config
         # Pending queries: tx_id -> {"domain": domain, "timestamp": timestamp, "responded": bool}
         self.pending_queries: Dict[int, Dict] = {}
+        self._lock = threading.RLock()
 
     def register_query(
         self,
@@ -25,13 +27,18 @@ class DnsValidator:
         domain: str,
         timestamp: Optional[float] = None,
     ) -> None:
-        self.pending_queries[transaction_id] = {
-            "domain": domain.lower(),
-            "timestamp": timestamp if timestamp is not None else time.time(),
-            "responded": False
-        }
+        with self._lock:
+            self.pending_queries[transaction_id] = {
+                "domain": domain.lower(),
+                "timestamp": timestamp if timestamp is not None else time.time(),
+                "responded": False
+            }
 
     def validate_response(self, resp: DnsPacketData) -> Tuple[float, Optional[SpoofAlert]]:
+        with self._lock:
+            return self._validate_response_locked(resp)
+
+    def _validate_response_locked(self, resp: DnsPacketData) -> Tuple[float, Optional[SpoofAlert]]:
         score = 0.0
         reasons = []
         now = resp.timestamp
