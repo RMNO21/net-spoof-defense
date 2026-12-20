@@ -1,0 +1,336 @@
+% Publication-grade vector figures generated from verified Stage 1-5 telemetry (data/stage5_results.json)
+
+% -------------------------------------------------------------------------
+% Figure 1: Dual-Engine Architecture & Isolated Ingestion Pipeline
+% -------------------------------------------------------------------------
+\newcommand{\figarchitecture}{%
+\begin{figure*}[t]
+\centering
+\resizebox{0.98\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.55cm and 0.65cm,
+    box/.style={draw=black!80, rounded corners=2pt, thick, fill=blue!6, minimum height=0.85cm, align=center, font=\footnotesize},
+    guard/.style={draw=red!70!black, rounded corners=2pt, thick, fill=red!8, minimum height=0.85cm, align=center, font=\footnotesize},
+    mon/.style={draw=teal!75!black, rounded corners=2pt, thick, fill=teal!8, minimum height=0.9cm, minimum width=2.9cm, align=center, font=\footnotesize},
+    sink/.style={draw=orange!80!black, rounded corners=2pt, thick, fill=orange!10, minimum height=0.85cm, align=center, font=\footnotesize},
+    arr/.style={-{Stealth[length=2.2mm]}, thick, draw=black!80}
+]
+
+% Left column: Sources
+\node[box, minimum width=2.95cm] (src_veth) {Isolated \texttt{veth}/\texttt{netns}\\\texttt{AF\_PACKET} (\texttt{ETH\_P\_ALL})};
+\node[box, minimum width=2.95cm, below=0.35cm of src_veth] (src_ipc) {Kernel \texttt{AF\_UNIX}\\\texttt{VirtualWirePair} IPC};
+\node[box, minimum width=2.95cm, below=0.35cm of src_ipc] (src_pcap) {Offline \texttt{libpcap} Trace\\(DLT 1 / DLT 127)};
+\node[box, minimum width=2.95cm, below=0.35cm of src_pcap] (src_esp) {Passive ESP32 UART\\\texttt{ESP32\_WMON} Telemetry};
+
+% Guard layer
+\node[guard, right=0.8cm of src_veth, yshift=-0.5cm, minimum width=2.35cm, minimum height=2.2cm] (guard) {Host Isolation\\Safety Guard\\\scriptsize\texttt{/proc/net/route}\\\scriptsize\texttt{sysfs/device}\\\scriptsize prefix allowlist};
+
+% Decoders
+\node[box, right=0.8cm of guard, yshift=0.7cm, minimum width=2.7cm] (dec_eth) {L2/L3/L4/L7 Codec\\802.3, ARP, IPv4,\\UDP, DNS (\texttt{0xC00C})};
+\node[box, right=0.8cm of guard, yshift=-1.3cm, minimum width=2.7cm] (dec_wl) {802.11 Mgmt Codec\\Radiotap (DLT 127)\\Beacon/Deauth IEs};
+
+% Monitors
+\node[mon, right=0.8cm of dec_eth, yshift=0.55cm] (mon_arp) {Stateful ARP Monitor\\Gateway \& MAC Table\\Gratuitous Rate Window};
+\node[mon, right=0.8cm of dec_eth, yshift=-0.55cm] (mon_dns) {DNS TxID Validator\\Pending Query Map\\Race \& TTL Check};
+\node[mon, right=0.8cm of dec_wl] (mon_wl) {802.11 Beacon Monitor\\BSSID/RSN/Channel\\Deauth Sliding Window};
+
+% Scoring & Mitigation
+\node[sink, right=0.85cm of mon_dns, minimum width=2.55cm, minimum height=2.5cm] (mitig) {Composite Scorer\\\& Auto-Healer\\[2pt]\scriptsize$S_{\text{ARP}}\ge\tau_{\text{ARP}}$\\\scriptsize$S_{802.11}\ge\tau_{802.11}$\\[3pt]\textbf{Corrective 42\,B}\\\textbf{Broadcast Sink}};
+
+% Arrows
+\draw[arr] (src_veth.east) -- (guard.west |- src_veth.east);
+\draw[arr] (src_ipc.east) -- (guard.west |- src_ipc.east);
+\draw[arr] (src_pcap.east) -- (dec_wl.west |- src_pcap.east);
+\draw[arr] (src_pcap.east) |- ([yshift=-0.25cm]dec_eth.west);
+\draw[arr] (src_esp.east) -| ([xshift=-0.35cm]dec_wl.west) -- (dec_wl.west);
+
+\draw[arr] ([yshift=0.5cm]guard.east) -- (dec_eth.west);
+\draw[arr] (dec_eth.east) -- (mon_arp.west);
+\draw[arr] (dec_eth.east) -- (mon_dns.west);
+\draw[arr] (dec_wl.east) -- (mon_wl.west);
+
+\draw[arr] (mon_arp.east) -- (mitig.west |- mon_arp.east);
+\draw[arr] (mon_dns.east) -- (mitig.west);
+\draw[arr] (mon_wl.east) -- (mitig.west |- mon_wl.east);
+
+% Dashed feedback loop for healing
+\draw[arr, dashed, draw=orange!80!black] (mitig.north) |- ([yshift=0.45cm]src_veth.north) node[pos=0.25, above, font=\scriptsize, text=orange!70!black] {42\,B Gratuitous ARP Heal Frame ($B \in \{1,3,5\}$)} -| (src_veth.north);
+
+% Grouping box for core engine
+\begin{scope}[on background layer]
+  \node[draw=black!35, dashed, rounded corners=4pt, inner sep=6pt, fit=(dec_eth)(dec_wl)(mon_arp)(mon_dns)(mon_wl)(mitig), label={[font=\scriptsize\bfseries, text=black!65]below:Thread-Safe Blue Engine Core (Reentrant \texttt{RLock} Serialization)}] {};
+\end{scope}
+
+\end{tikzpicture}%
+}
+\caption{NetSpoof-Defense end-to-end architecture. Every live socket path passes through the host-isolation safety guard before entering the zero-dependency wire decoders, stateful protocol monitors, composite anomaly scorer, and active cache-healing feedback sink.}
+\label{fig:arch}
+\end{figure*}
+}
+
+% -------------------------------------------------------------------------
+% Figure 2: Wire Format Specification & ARP State Machine
+% -------------------------------------------------------------------------
+\newcommand{\figwirestate}{%
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+    font=\scriptsize,
+    fld/.style={draw=black!80, fill=blue!5, minimum height=0.58cm, align=center},
+    fldh/.style={draw=black!80, fill=orange!10, minimum height=0.58cm, align=center},
+    st/.style={draw=black!80, thick, rounded corners=3pt, fill=teal!8, minimum width=1.85cm, minimum height=0.7cm, align=center},
+    stbad/.style={draw=red!75!black, thick, rounded corners=3pt, fill=red!10, minimum width=1.85cm, minimum height=0.7cm, align=center},
+    tr/.style={-{Stealth[length=2mm]}, thick, draw=black!75}
+]
+
+% Top: 42-byte Ethernet II + RFC 826 ARP Frame
+\node[anchor=west, font=\footnotesize\bfseries] at (0, 2.25) {(a) 42-Byte Ethernet II + RFC 826 ARP Wire Frame};
+\node[fld, minimum width=1.9cm, anchor=west] (dmac) at (0, 1.65) {Dst MAC\\(6\,B)};
+\node[fld, minimum width=1.9cm, anchor=west] (smac) at (dmac.east) {Src MAC\\(6\,B)};
+\node[fldh, minimum width=1.4cm, anchor=west] (etype) at (smac.east) {EtherType\\\texttt{0x0806}};
+\node[fld, minimum width=1.7cm, anchor=west] (htp) at (etype.east) {HTYPE/PTYPE\\(4\,B)};
+\node[fld, minimum width=1.35cm, anchor=west] (hln) at (htp.east) {HLN/PLN\\6 / 4};
+\node[fldh, minimum width=1.2cm, anchor=west] (oper) at (hln.east) {OPER\\1 / 2};
+\node[fld, minimum width=1.65cm, anchor=west] (sha) at (oper.east) {SHA\\(6\,B)};
+\node[fld, minimum width=1.45cm, anchor=west] (spa) at (sha.east) {SPA\\(4\,B)};
+\node[fld, minimum width=1.65cm, anchor=west] (tha) at (spa.east) {THA\\(6\,B)};
+\node[fld, minimum width=1.45cm, anchor=west] (tpa) at (tha.east) {TPA\\(4\,B)};
+
+\draw[decorate, decoration={brace, amplitude=4pt, mirror}] (dmac.south west) -- (etype.south east) node[midway, below=4pt, font=\scriptsize] {Ethernet II Header (14\,B)};
+\draw[decorate, decoration={brace, amplitude=4pt, mirror}] (htp.south west) -- (tpa.south east) node[midway, below=4pt, font=\scriptsize] {RFC 826 ARP Payload (28\,B)};
+
+% Bottom: ARP Binding State Machine
+\node[anchor=west, font=\footnotesize\bfseries] at (0, 0.35) {(b) Per-IP Stateful ARP Binding Transition Machine};
+
+\node[st] (s_unb) at (1.3, -0.75) {\textsc{Unbound}\\(no record)};
+\node[st] (s_lrn) at (4.6, -0.75) {\textsc{Dynamic}\\\texttt{ip -> mac}};
+\node[st] (s_gw)  at (4.6, -2.05) {\textsc{Trusted GW}\\(pinned)};
+\node[stbad] (s_con) at (8.7, -0.75) {\textsc{Conflict Alert}\\$S_{\text{ARP}} \ge \tau$};
+\node[st, fill=orange!12, draw=orange!80!black] (s_hl) at (12.8, -0.75) {\textsc{Auto-Healing}\\emit $B$ frames};
+\node[st, fill=green!10, draw=green!50!black] (s_ok) at (12.8, -2.05) {\textsc{Restored}\\cache clean};
+
+\draw[tr] (s_unb) -- node[above] {first valid} (s_lrn);
+\draw[tr] (s_lrn) -- node[above, align=center] {MAC shift + burst\\($S \ge \tau$)} (s_con);
+\draw[tr] (s_gw) -| node[pos=0.25, below] {unauthorized MAC ($\alpha = 0.90$)} (s_con);
+\draw[tr] (s_con) -- node[above] {dispatch} (s_hl);
+\draw[tr] (s_hl) -- node[right] {42\,B reply $\times B$} (s_ok);
+\draw[tr, bend left=20] (s_ok.south) to node[below] {subsequent spoof re-triggers} (s_gw.south);
+
+\end{tikzpicture}
+\caption{Layer-2 wire framing and stateful ARP binding machine. (a) Byte-exact 42-byte Ethernet II + RFC 826 layout synthesized for both ingestion and corrective broadcast healing. (b) State transitions enforcing authoritative gateway pinning ($\alpha=0.90$) and dynamic conflict-plus-burst scoring ($\beta=0.70$, $\gamma=0.25$).}
+\label{fig:wire}
+\end{figure*}
+}
+
+% -------------------------------------------------------------------------
+% Figure 3: 20-Trial Quantile Dispersion Plot (PGFPlots)
+% -------------------------------------------------------------------------
+\newcommand{\figdispersion}{%
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    xbar,
+    width=\columnwidth,
+    height=5.6cm,
+    bar width=7.5pt,
+    xlabel={Latency ($\mu$s) --- 20 Trials $\times$ 250 Samples},
+    symbolic y coords={
+        {ESP32 UART},
+        {Radiotap+BM},
+        {DNS Wire Race},
+        {VirtualWire IPC},
+        {Raw Eth ARP},
+        {ARP State+Heal}
+    },
+    ytick=data,
+    xmin=0,
+    xmax=58,
+    yticklabel style={font=\scriptsize},
+    xlabel style={font=\footnotesize},
+    xticklabel style={font=\scriptsize},
+    grid=major,
+    grid style={dashed, gray!35},
+    legend style={at={(0.98,0.03)}, anchor=south east, font=\scriptsize, draw=black!40, fill=white},
+    enlarge y limits=0.14
+]
+% Mean bars
+\addplot[fill=blue!45, draw=blue!75!black] coordinates {
+    (8.17,{ARP State+Heal})
+    (23.24,{Raw Eth ARP})
+    (42.68,{VirtualWire IPC})
+    (19.69,{DNS Wire Race})
+    (11.29,{Radiotap+BM})
+    (8.89,{ESP32 UART})
+};
+% P99 markers
+\addplot[only marks, mark=diamond*, mark size=2.3pt, color=red!80!black] coordinates {
+    (13.91,{ARP State+Heal})
+    (30.06,{Raw Eth ARP})
+    (51.32,{VirtualWire IPC})
+    (24.90,{DNS Wire Race})
+    (15.48,{Radiotap+BM})
+    (13.76,{ESP32 UART})
+};
+% P50 markers
+\addplot[only marks, mark=|, mark size=3.5pt, thick, color=black] coordinates {
+    (8.20,{ARP State+Heal})
+    (23.35,{Raw Eth ARP})
+    (42.55,{VirtualWire IPC})
+    (19.49,{DNS Wire Race})
+    (11.11,{Radiotap+BM})
+    (8.74,{ESP32 UART})
+};
+\legend{Mean, P99, P50}
+\end{axis}
+\end{tikzpicture}
+\caption{20-trial quantile latency dispersion across all six decoding and monitoring pipelines (Python 3.14.4, Intel Core Ultra 9 285H). All pipelines remain under 52\,$\mu$s at $P_{99}$ with $P_{99}/P_{50} \le 1.70\times$.}
+\label{fig:disp}
+\end{figure}
+}
+
+% -------------------------------------------------------------------------
+% Figure 4: Dual-Panel Threshold Ablation (ARP & 802.11)
+% -------------------------------------------------------------------------
+\newcommand{\figablation}{%
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    name=arpplot,
+    width=0.47\textwidth,
+    height=4.8cm,
+    title={(a) ARP Churn Ablation (400 Events)},
+    title style={font=\footnotesize\bfseries},
+    xlabel={Anomaly Threshold $\tau_{\text{ARP}}$},
+    ylabel={Metric Score},
+    xmin=0.25, xmax=1.0,
+    ymin=-0.05, ymax=1.08,
+    xtick={0.30,0.50,0.65,0.75,0.85,0.95},
+    xticklabel style={font=\scriptsize},
+    yticklabel style={font=\scriptsize},
+    xlabel style={font=\footnotesize},
+    ylabel style={font=\footnotesize},
+    grid=major,
+    grid style={dashed, gray!35},
+    legend style={at={(0.03,0.05)}, anchor=south west, font=\scriptsize, draw=black!40, fill=white}
+]
+\addplot[thick, mark=*, mark size=1.8pt, color=blue!75!black] coordinates {
+    (0.30,1.00) (0.50,1.00) (0.65,1.00) (0.75,0.75) (0.85,0.75) (0.95,0.00)
+};
+\addplot[thick, dashed, mark=square*, mark size=1.8pt, color=red!75!black] coordinates {
+    (0.30,0.1667) (0.50,0.1667) (0.65,0.1667) (0.75,0.00) (0.85,0.00) (0.95,0.00)
+};
+\addplot[thick, dotted, mark=triangle*, mark size=2.1pt, color=teal!75!black] coordinates {
+    (0.30,0.8889) (0.50,0.8889) (0.65,0.8889) (0.75,0.8571) (0.85,0.8571) (0.95,0.00)
+};
+\draw[dash dot, black!60] (axis cs:0.75,-0.05) -- (axis cs:0.75,1.08);
+\legend{TPR, FPR, $F_1$}
+\end{axis}
+
+\begin{axis}[
+    at={(arpplot.outer east)}, anchor=outer west, xshift=0.6cm,
+    width=0.47\textwidth,
+    height=4.8cm,
+    title={(b) 802.11 Wireless Ablation (300 Events)},
+    title style={font=\footnotesize\bfseries},
+    xlabel={Anomaly Threshold $\tau_{802.11}$},
+    ylabel={Metric Score},
+    xmin=0.30, xmax=1.0,
+    ymin=-0.05, ymax=1.08,
+    xtick={0.35,0.50,0.70,0.85,0.95},
+    xticklabel style={font=\scriptsize},
+    yticklabel style={font=\scriptsize},
+    xlabel style={font=\footnotesize},
+    ylabel style={font=\footnotesize},
+    grid=major,
+    grid style={dashed, gray!35},
+    legend style={at={(0.03,0.05)}, anchor=south west, font=\scriptsize, draw=black!40, fill=white}
+]
+\addplot[thick, mark=*, mark size=1.8pt, color=blue!75!black] coordinates {
+    (0.35,1.00) (0.50,1.00) (0.70,1.00) (0.85,0.75) (0.95,0.50)
+};
+\addplot[thick, dashed, mark=square*, mark size=1.8pt, color=red!75!black] coordinates {
+    (0.35,0.00) (0.50,0.00) (0.70,0.00) (0.85,0.00) (0.95,0.00)
+};
+\addplot[thick, dotted, mark=triangle*, mark size=2.1pt, color=teal!75!black] coordinates {
+    (0.35,1.00) (0.50,1.00) (0.70,1.00) (0.85,0.8571) (0.95,0.6667)
+};
+\draw[dash dot, black!60] (axis cs:0.70,-0.05) -- (axis cs:0.70,1.08);
+\legend{TPR, FPR, $F_1$}
+\end{axis}
+\end{tikzpicture}
+\caption{Threshold ablation under benign operational churn. Vertical dash-dot lines mark the calibrated defaults ($\tau_{\text{ARP}}=0.75$, $\tau_{802.11}=0.70$), where both monitors suppress false positives to 0.00\% while preserving high recall.}
+\label{fig:ablation}
+\end{figure*}
+}
+
+% -------------------------------------------------------------------------
+% Figure 5: Poison Recovery Burst Trade-Off & Multi-Thread GIL Scaling
+% -------------------------------------------------------------------------
+\newcommand{\figrecoverygil}{%
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    name=recplot,
+    width=0.47\textwidth,
+    height=4.8cm,
+    title={(a) \texttt{VirtualWirePair} Healing Burst (500\,pps)},
+    title style={font=\footnotesize\bfseries},
+    xlabel={Corrective Broadcast Burst $B$},
+    ylabel={Mean TTH ($\mu$s)},
+    ymin=0, ymax=200,
+    xtick={1,3,5},
+    axis y line*=left,
+    xticklabel style={font=\scriptsize},
+    yticklabel style={font=\scriptsize},
+    xlabel style={font=\footnotesize},
+    ylabel style={font=\footnotesize},
+    grid=major,
+    grid style={dashed, gray!35},
+    legend style={at={(0.03,0.96)}, anchor=north west, font=\scriptsize, draw=black!40, fill=white}
+]
+\addplot[thick, mark=square*, mark size=2pt, color=orange!85!black] coordinates {
+    (1,62.00) (3,115.90) (5,166.44)
+};
+\addplot[thick, dashed, mark=o, mark size=2pt, color=blue!75!black] coordinates {
+    (1,50.00) (3,75.00) (5,83.33)
+};
+\legend{Mean TTH ($\mu$s), Clean Cache Ratio (\%)}
+\end{axis}
+
+\begin{axis}[
+    at={(recplot.outer east)}, anchor=outer west, xshift=0.6cm,
+    width=0.47\textwidth,
+    height=4.8cm,
+    title={(b) Multi-Thread Scaling (4,000 Frames)},
+    title style={font=\footnotesize\bfseries},
+    xlabel={Worker Threads $w$},
+    ylabel={Throughput (k\,fps)},
+    ymin=18, ymax=44,
+    xtick={1,2,4,8,16},
+    xmode=log,
+    log basis x=2,
+    xticklabels={1,2,4,8,16},
+    xticklabel style={font=\scriptsize},
+    yticklabel style={font=\scriptsize},
+    xlabel style={font=\footnotesize},
+    ylabel style={font=\footnotesize},
+    grid=major,
+    grid style={dashed, gray!35},
+    legend style={at={(0.97,0.96)}, anchor=north east, font=\scriptsize, draw=black!40, fill=white}
+]
+\addplot[thick, mark=*, mark size=2pt, color=blue!75!black] coordinates {
+    (1,32.83) (2,39.79) (4,29.70) (8,28.70) (16,23.36)
+};
+\addplot[thick, dashed, mark=triangle*, mark size=2.3pt, color=red!75!black] coordinates {
+    (1,32.92) (2,30.05) (4,27.58) (8,26.64) (16,22.92)
+};
+\legend{Shared \texttt{RLock}, Sharded State}
+\end{axis}
+\end{tikzpicture}
+\caption{Recovery and concurrency scaling derived from Stage 5 telemetry. (a) Raising broadcast multiplicity $B$ increases the clean victim-cache ratio from 50.00\% to 83.33\% at a linear wire-cost slope of $\approx$26\,$\mu$s per frame pair. (b) Sharded and locked modes converge at $w=16$ ($\approx$23\,k\,fps) due to CPython GIL serialization.}
+\label{fig:recovery_gil}
+\end{figure*}
+}

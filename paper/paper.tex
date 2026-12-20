@@ -1,127 +1,458 @@
-\documentclass[conference]{IEEEtran}
-\IEEEoverridecommandlockouts
+\documentclass[journal]{IEEEtran}
 \usepackage{cite}
 \usepackage{amsmath,amssymb,amsfonts}
-\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
 \usepackage{graphicx}
 \usepackage{textcomp}
 \usepackage{xcolor}
 \usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,decorations.pathreplacing,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\input{figures}
 
 \begin{document}
 
-\title{Adversarial Network Spoofing: From Precision Packet Crafting to Real-Time State-Machine Mitigation}
+\title{NetSpoof-Defense: Multi-Layer Adversarial Spoofing Analysis and Real-Time State-Machine Mitigation Across Ethernet, DNS, and IEEE 802.11}
 
-\author{\IEEEauthorblockN{Raman Tondro}
-\IEEEauthorblockA{\textit{Network \& Systems Security Research} \\
-tondroraman83@gmail.com}
-}
+\author{Raman~Tondro%
+\thanks{R.~Tondro is an independent network and systems security researcher (RMNO21), e-mail: tondroraman83@gmail.com. Source code, reproducible benchmark harnesses, and raw telemetry are archived at github.com/RMNO21/net-spoof-defense.}}
 
 \maketitle
 
 \begin{abstract}
-Local area networks depend on stateless protocols, notably the Address Resolution Protocol (ARP, RFC 826) and unencrypted Domain Name System (DNS, RFC 1035). These protocols remain structurally vulnerable to adversarial spoofing attacks, including ARP cache poisoning, gateway impersonation, and DNS fast-response race conditions. We introduce \textbf{NetSpoof-Defense}, an adversarial red-blue framework for analyzing and mitigating spoofing threats. The offensive engine models precision packet injection and man-in-the-middle (MITM) vectors, while the defensive engine pairs a stateful dynamic binding table and transaction integrity validator with a zero-dependency Ethernet II / ARP / DNS wire codec and isolated virtual interface ingestion pipeline. When statistical anomaly thresholds are exceeded ($S_{\text{ARP}} \ge 0.75$), the system broadcasts corrective 42-byte Layer-2 frames to restore corrupted victim caches. Empirical benchmarks under Python 3.14 achieve 100.0\% detection accuracy with 32.01~$\mu$s mean state-machine TTD-plus-healing latency (31,157~packets/s), 30.62~$\mu$s full-duplex kernel \texttt{socketpair} round-trip latency (32,543~frames/s), and 14.97~$\mu$s mean latency on mixed ARP/DNS PCAP streams (63,880~frames/s).
+Local area networks continue to depend on legacy discovery, naming, and wireless management protocols designed without cryptographic origin authentication. Specifically, the Address Resolution Protocol (ARP, RFC~826), unencrypted Domain Name System transactions (DNS, RFC~1035), and pre-association IEEE~802.11 management frames permit on-link and off-path adversaries to divert traffic, inject forged records, or disrupt client connectivity with minimal resource expenditure. We present \textsc{NetSpoof-Defense}, a unified multi-layer monitoring and active recovery framework that couples zero-dependency wire-format codecs with stateful binding verification, bounded composite anomaly scoring, and deterministic cache auto-healing across wired Ethernet, isolated kernel virtual networks, offline packet traces, and passive microcontroller wireless telemetry. Every live capture path enforces strict host-interface isolation against routing tables and device descriptors before opening raw sockets, preventing unintended perturbation of production network links.
+
+We evaluate \textsc{NetSpoof-Defense} across five progressive experimental phases on a 16-core Intel Core Ultra~9 285H host under Python~3.14.4, supplemented by live \texttt{DLT\_IEEE802\_11\_RADIO} capture from a dedicated secondary USB 802.11 interface (Realtek RTL8188FTV, 2412\,MHz). Across 20-trial dispersion sweeps ($n=250$ samples per trial), 95\% Student-$t$ confidence intervals remain tightly bounded: in-memory ARP verification and healing averages 8.17\,$\mu$s (122{,}421.5\,ops/s), raw Ethernet decode-and-heal 23.24\,$\mu$s (43{,}037.0\,ops/s), full-duplex \texttt{AF\_UNIX} IPC round-trip 42.68\,$\mu$s ($P_{99}/P_{50}=1.21\times$), DNS wire race detection 19.69\,$\mu$s, Radiotap beacon monitoring 11.29\,$\mu$s, and passive ESP32 UART telemetry ingestion 8.89\,$\mu$s. Under realistic benign operational churn, calibrated thresholds ($\tau_{\text{ARP}}=0.75$, $\tau_{802.11}=0.70$) suppress false positives to 0.00\%. Over virtual wire contention at 500\,pps, increasing corrective broadcast multiplicity $B \in \{1,3,5\}$ elevates victim clean-cache observation ratios from 50.00\% to 83.33\% while maintaining 100\% final cache cleanliness. Multi-thread scaling experiments expose CPython Global Interpreter Lock (GIL) saturation near 23.4\,k\,fps at 16 workers, directly motivating kernel-offload deployment paths such as XDP. We strictly distinguish analytical security arguments from property-based automated verification, validating 8/8 safety invariants across 396 randomized trials.
 \end{abstract}
 
 \begin{IEEEkeywords}
-Network Security, ARP Spoofing, DNS Cache Poisoning, State Machine Defense, Packet Crafting, Virtual Network Namespaces, MITM.
+Address Resolution Protocol (ARP), DNS cache poisoning, IEEE 802.11 security, Evil-Twin detection, stateful anomaly detection, active cache healing, virtual network namespaces, man-in-the-middle defense.
 \end{IEEEkeywords}
 
+% =========================================================================
 \section{Introduction}
-Address Resolution Protocol (ARP, RFC 826) and Domain Name System (DNS, RFC 1035) exchanges traditionally lack cryptographic authentication on local subnets. An adversary sharing the Layer-2 broadcast domain can inject unsolicited replies, establishing persistent man-in-the-middle positions or winning UDP transaction races before legitimate upstream responses arrive.
+\label{sec:intro}
+% =========================================================================
 
-\section{Adversarial Threat Model}
-Let $H_G = \langle \text{IP}_G, \text{MAC}_G \rangle$ represent the legitimate gateway and $H_V = \langle \text{IP}_V, \text{MAC}_V \rangle$ represent the victim host. The attacker transmits an unsolicited ARP reply:
+Modern transport and application security protocols (most notably TLS~1.3~\cite{rescorla2018tls}, QUIC~\cite{iyengar2021quic}, and encrypted DNS transports such as DoT~\cite{hu2016dns} and DoH~\cite{hoffman2018doh}) provide strong end-to-end confidentiality and authenticity once sessions are established. Yet the local-link substrate that bootstraps connectivity remains structurally unauthenticated across enterprise campuses, industrial control networks, and consumer IoT deployments. An adversary sharing a Layer-2 broadcast domain or radio-frequency coverage zone exploits three persistent protocol deficiencies~\cite{conti2016survey}:
+
+\begin{enumerate}
+    \item \textbf{Stateless Address Resolution (Layer~2).} Under RFC~826~\cite{plummer1982ethernet}, hosts accept unsolicited or gratuitous ARP replies without correlating them against prior outbound requests. Overwriting a cached gateway binding immediately redirects outbound subnet traffic through an unauthorized station.
+    \item \textbf{Predictable Cleartext Naming (Layer~7).} Legacy UDP DNS exchanges~\cite{mockapetris1987domain,mockapetris1987implementation} rely on a 16-bit transaction identifier ($\text{TxID}$) and ephemeral UDP source port~\cite{hubert2009measures}. On shared links or under side-channel pressure~\cite{man2020saddns}, forged answers arriving prior to the legitimate upstream reply win the resolver cache~\cite{kaminsky2008blackops}.
+    \item \textbf{Unprotected Wireless Management (IEEE~802.11).} Pre-association beacon, probe response, and deauthentication frames remain unencrypted in legacy and mixed-mode deployments~\cite{ieee80211_2020}, enabling rogue access point (Evil-Twin) impersonation, security downgrade signaling, and forced client disconnection even in networks transitioning toward WPA3~\cite{vanhoef2020dragonblood,vanhoef2021fragment}.
+\end{enumerate}
+
+Production defenses address these layers in isolation. Enterprise switches implement Dynamic ARP Inspection (DAI)~\cite{ciscodev_dai} tied to DHCP snooping tables; recursive resolvers combine RFC~5452 port randomization~\cite{hubert2009measures}, 0x20-bit case encoding~\cite{dagon2008increased}, DNSSEC~\cite{arends2005dnssec}, and RFC~7873 DNS Cookies~\cite{eastlake2016domain}; and wireless intrusion prevention systems (WIPS) rely on dedicated managed sensors or machine-learning classifiers~\cite{lin2020rogueap,yan2022roguewifi}. However, small-to-medium networks, research testbeds, and resource-constrained IoT gateways frequently lack enterprise DAI switches, full DNSSEC validation chains, or commercial WIPS appliances. Additionally, evaluating defensive state machines safely on live hosts introduces an acute operational hazard: misconfigured packet monitors or raw-socket emitters can disrupt the host's own default gateway or primary wireless interface.
+
+This paper introduces \textsc{NetSpoof-Defense}, a self-contained, multi-layer analysis and mitigation framework engineered around strict host-network isolation and deterministic, interpretable state machines. Rather than framing ARP, DNS, and 802.11 defense as opaque black-box classifiers~\cite{sun2022arp,khan2022iiot}, our architecture expresses protocol invariants directly through bounded mathematical scoring, compact wire-level decoding, and closed-loop cache recovery.
+
+\subsection{Contributions}
+This work makes four concrete contributions:
+\begin{itemize}
+    \item \textbf{Unified Multi-Layer Stateful Architecture.} We design a thread-safe defensive engine uniting Layer-2 ARP binding verification, Layer-7 DNS transaction-race validation, and IEEE~802.11 management-frame anomaly tracking behind a zero-dependency binary codec covering Ethernet~II, RFC~826 ARP, IPv4/UDP, RFC~1035 DNS (with cycle-guarded pointer decompression), Radiotap (DLT~127), and passive ESP32 UART telemetry.
+    \item \textbf{Safety-Guarded Isolated Ingestion Pipeline.} We enforce deterministic pre-flight validation against kernel routing tables (\texttt{/proc/net/route}), device descriptors (\texttt{/sys/class/net/<iface>/device}), and explicit isolated prefixes before binding raw sockets. For unprivileged or reproducible evaluation, the same decoders ingest full-duplex kernel \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} virtual wires and libpcap streams.
+    \item \textbf{Analytical Security Framing Separated from Automated Verification.} We formalize adversary capabilities, trust boundaries, and non-goals, present conditional analytical arguments for bounded scoring and race detection, and separately validate eight operational safety invariants across 396 randomized property-based test trials.
+    \item \textbf{Comprehensive Empirical Evaluation with Root-Cause Analysis.} We report 20-trial quantile dispersion with 95\% Student-$t$ confidence intervals, benign-churn threshold ablations, active poison-recovery burst trade-offs, DNS arrival-order matrices, 8--128 host dynamic topology stress scaling, multi-thread RLock/GIL contention curves, and live 2.4\,GHz RF capture validation. We analyze the underlying causes of each observed trend, including CPython GIL convergence and burst-latency linearity.
+\end{itemize}
+
+The remainder of this paper is organized as follows. Section~\ref{sec:threat} reviews protocol background and defines the formal threat model. Section~\ref{sec:related} contrasts our design with peer-reviewed literature and production baselines. Section~\ref{sec:design} details wire formats, mathematical scoring, state transitions, and pseudocode. Section~\ref{sec:security} separates analytical security arguments from property-based verification. Section~\ref{sec:impl} describes implementation and experimental methodology. Section~\ref{sec:eval} presents empirical results and root-cause analyses. Section~\ref{sec:discussion} examines deployment constraints, limitations, and threats to validity, and Section~\ref{sec:conclusion} concludes.
+
+% =========================================================================
+\section{Background and Formal Threat Model}
+\label{sec:threat}
+% =========================================================================
+
+\subsection{Protocol Background}
+\textbf{ARP (RFC~826).} On IPv4 Ethernet segments, a host seeking the link-layer address for a target IP broadcasts an ARP request ($\text{OPER}=1$) inside a 14-byte Ethernet~II header with EtherType \texttt{0x0806} and a 28-byte ARP payload. Hosts cache sender protocol-to-hardware mappings $(\text{SPA} \mapsto \text{SHA})$ for operating-system-dependent timeouts. Crucially, RFC~826~\cite{plummer1982ethernet} permits hosts to update existing cache entries upon receiving ARP replies ($\text{OPER}=2$) even without a pending request, as well as gratuitous ARP announcements ($\text{SPA}=\text{TPA}$). While RFC~5227~\cite{cheshire2008ipv4} specifies conflict detection procedures for address probing, deployed stacks prioritize connectivity over cryptographic verification.
+
+\textbf{DNS (RFC~1035).} Standard recursive and stub resolvers transmit UDP queries to port~53 carrying a 16-bit $\text{TxID}$, question tuple $\langle \text{QNAME}, \text{QTYPE}, \text{QCLASS}\rangle$, and header flags~\cite{mockapetris1987implementation}. Responses echo the $\text{TxID}$ and encode resource records using length-prefixed labels that may reference earlier offsets via two-byte compression pointers (\texttt{0xC0}). Without DNSSEC~\cite{arends2005dnssec} or transport encryption~\cite{hu2016dns,hoffman2018doh}, resolvers rely on tuple matching and RFC~5452 entropy~\cite{hubert2009measures} to reject spoofed responses.
+
+\textbf{IEEE~802.11 Management Frames.} Access points advertise network parameters in periodic beacon frames (type~0, subtype~8) and probe responses (subtype~5), carrying the Basic Service Set Identifier (BSSID), Service Set Identifier (SSID) information element, DS Parameter channel, and Robust Security Network (RSN) capability bits~\cite{ieee80211_2020}. Client-disconnect frames (deauthentication subtype~12 and disassociation subtype~10) terminate link association. Absent mandatory Protected Management Frames (PMF, 802.11w), these frames can be forged by any transceiver within RF range.
+
+\subsection{System Entities and Trust Boundaries}
+We consider a local subnet containing:
+\begin{itemize}
+    \item A legitimate default gateway $H_G = \langle \text{IP}_G, \text{MAC}_G \rangle$ whose binding is provisioned as trusted static state at monitor initialization.
+    \item Dynamic legitimate hosts $H_i = \langle \text{IP}_i, \text{MAC}_i \rangle$ participating in normal DHCP renewal, failover, and keepalive traffic.
+    \item A stub or recursive DNS client $H_V$ issuing queries to an upstream resolver $H_R$.
+    \item Legitimate wireless access points $AP_k = \langle \text{SSID}_k, \text{BSSID}_k, \text{RSN}_k, c_k \rangle$ operating on authorized channels $c_k$, and a passive observer sensor (either a secondary monitor-mode NIC or an ESP32 microcontroller connected via USB-UART).
+    \item The \textsc{NetSpoof-Defense} monitoring process, which sits inside the trusted computing base (TCB) on a dedicated or isolated host interface and observes broadcast/promiscuous traffic without holding upstream DNS or WPA3 cryptographic keys.
+\end{itemize}
+
+\subsection{Adversary Capabilities}
+We model a Dolev--Yao-bounded local-link adversary $\mathcal{A}$ co-located on the same Layer-2 broadcast domain and 2.4\,GHz RF coverage area with the following capabilities:
+\begin{enumerate}
+    \item \textbf{Passive Eavesdropping:} $\mathcal{A}$ may observe unencrypted broadcast/multicast ARP frames, cleartext UDP DNS queries (learning $\text{TxID}$ and $\text{QNAME}$), and 802.11 management frames.
+    \item \textbf{Arbitrary Frame Injection:} $\mathcal{A}$ may craft and transmit Ethernet~II ARP replies claiming arbitrary $\langle \text{SPA}, \text{SHA}\rangle$ bindings, UDP DNS response packets echoing observed $\text{TxID}$ values, and IEEE~802.11 beacon or deauthentication frames with arbitrary BSSID, channel, or RSN capability fields.
+    \item \textbf{Rate Control:} $\mathcal{A}$ may vary injection rates from single stealth packets to sustained bursts (up to 500\,pps in our Layer-2 recovery evaluations) and launch duplicate DNS response bursts ($1\times$--$16\times$ per query).
+\end{enumerate}
+
+Let $P_{\text{poison}}$ denote a forged gateway ARP assertion sent toward victim $H_V$:
 \begin{equation}
-\resizebox{0.96\columnwidth}{!}{$P_{\text{poison}} = \text{ARP}_{\text{reply}}(\text{sip}=\text{IP}_G, \text{smac}=\text{MAC}_A, \text{tip}=\text{IP}_V, \text{tmac}=\text{MAC}_V)$}
+\begin{split}
+    P_{\text{poison}} = \mathrm{ARP}_{\mathrm{reply}}\bigl(&\text{SPA}=\text{IP}_G,\; \text{SHA}=\text{MAC}_{\mathcal{A}},\\
+    &\text{TPA}=\text{IP}_V,\; \text{THA}=\text{MAC}_V\bigr).
+\end{split}
+    \label{eq:arp_poison}
 \end{equation}
-This forces the victim cache to associate the gateway IP with the attacker's MAC address $\text{MAC}_A$. For DNS spoofing, the attacker races the upstream resolver on a sniffed 16-bit Transaction ID ($\text{TxID}$) such that $t(R_{\text{forged}}) < t(R_{\text{auth}})$.
-
-\section{State Machine Defense \& Wire Ingestion}
-The anomaly score $S_{\text{ARP}}(p) \in [0, 1]$ is computed dynamically:
+When $H_V$ accepts $P_{\text{poison}}$, its neighbor table updates $C_V(\text{IP}_G) \leftarrow \text{MAC}_{\mathcal{A}}$. Similarly, in a DNS race condition on pending query $Q = \langle \text{TxID}, \text{QNAME}\rangle$, $\mathcal{A}$ emits a forged response $R_{\text{forged}}$ competing against the legitimate upstream reply $R_{\text{auth}}$. Defining the arrival margin as
 \begin{equation}
-\resizebox{0.96\columnwidth}{!}{$S_{\text{ARP}}(p) = \min\left(1.0,\; \alpha \cdot \mathbb{I}_{\text{gateway}}(p) + \beta \cdot \mathbb{I}_{\text{conflict}}(p) + \gamma \cdot \Psi_{\text{rate}}(p)\right)$}
+    \Delta t = t(R_{\text{auth}}) - t(R_{\text{forged}}),
+    \label{eq:dns_race}
 \end{equation}
-Where $\mathbb{I}_{\text{gateway}}$ enforces authoritative gateway bindings ($\alpha = 0.90$), $\mathbb{I}_{\text{conflict}}$ tracks historical MAC shifts ($\beta = 0.70$), and $\Psi_{\text{rate}}$ penalizes unsolicited gratuitous bursts. Upon detecting $S_{\text{ARP}} \ge \tau$ ($\tau = 0.75$), corrective gratuitous frames are serialized into Ethernet II + RFC 826 wire bytes and emitted onto the active sink.
+a race succeeds in transiently poisoning a stateless resolver whenever $\Delta t > 0$, whereas $\Delta t < 0$ allows the authentic answer to arrive first and flags the subsequent duplicate as a conflict.
 
-To avoid disrupting host internet connectivity during live packet tests, \texttt{RawSocketSource} and \texttt{VethNetnsManager} validate every interface against \texttt{/proc/net/route} and \texttt{/sys/class/net/<iface>/device}, rejecting physical NICs and default-route interfaces. In unprivileged environments without \texttt{CAP\_NET\_RAW}, \texttt{VirtualWirePair} provides full-duplex Ethernet frame transport over kernel \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} socket pairs, while \texttt{PcapFrameSource} replays libpcap traces through the identical decoder.
+\subsection{Explicit Non-Goals and Out-of-Scope Threats}
+To maintain rigorous scope boundaries, \textsc{NetSpoof-Defense} explicitly does \emph{not} attempt to defend against:
+\begin{itemize}
+    \item \textbf{Compromised Monitor Host or Kernel:} We assume the host OS kernel, Python runtime, and pinned gateway configuration file are integrity-protected.
+    \item \textbf{Physical-Layer RF Jamming:} Continuous broadband interference or carrier-sense exhaustion cannot be mitigated solely through passive frame classification.
+    \item \textbf{Cryptographic Transport Compromise:} Breaking TLS~1.3, DNSSEC signatures, or WPA3 SAE key exchanges lies outside the local-link anomaly monitor.
+    \item \textbf{Active Wireless Counter-Attacking:} The passive ESP32 and monitor-mode pipeline strictly never transmits 802.11 frames; wireless mitigation focuses on rapid detection and alerting rather than retaliatory deauthentication.
+    \item \textbf{Authenticated Off-Path Silent Hijacking without Observable Conflict:} If $\mathcal{A}$ completely drops $R_{\text{auth}}$ on-path before it reaches the monitoring tap, a passive duplicate-$\text{TxID}$ detector lacks the conflicting reply needed to observe the mismatch.
+\end{itemize}
 
-For IEEE 802.11 wireless management defense without altering the host Wi-Fi interface, \texttt{BeaconMonitor} ingests \texttt{DLT\_IEEE802\_11\_RADIO} (127) Radiotap frames and \texttt{ESP32\_WMON} UART telemetry from a passive, non-transmitting ESP32 promiscuous scanner, flagging Evil-Twin BSSID conflicts, RSN security downgrades, channel drift, abrupt RSSI steps, and sliding-window deauthentication floods.
+% =========================================================================
+\section{Related Work}
+\label{sec:related}
+% =========================================================================
 
+We organize prior work along three axes corresponding to our framework's coverage: Layer-2 ARP spoofing defenses, Layer-7 DNS cache poisoning countermeasures, and IEEE~802.11 rogue AP / management-frame detection, followed by high-speed packet processing substrates.
+
+\subsection{Layer-2 ARP Spoofing Defense}
+Early host monitors such as LBNL \textsc{arpwatch}~\cite{arpwatch_lbnl} track Ethernet-to-IP pairings passively and emit operator alerts upon address flips, yet lack deterministic active cache restoration. Enterprise switch solutions deploy Dynamic ARP Inspection (DAI)~\cite{ciscodev_dai}, which validates every ARP packet against a DHCP-snooping binding database at hardware line rate. While highly effective in managed campus cores, DAI requires vendor-specific switch infrastructure and cannot protect unmanaged edge segments or ad-hoc research labs.
+
+Rohatgi and Goyal~\cite{rohatgi2020arp} survey ARP detection and mitigation techniques, highlighting the persistent trade-off between static binding rigidity and dynamic churn tolerance. Recent work incorporates software-defined networking and machine learning: Sun et~al.~\cite{sun2022arp} apply autoencoder neural networks to cluster suspicious ARP activity patterns, and Khedr et~al.~\cite{khedr2023p4hldmc} integrate stateful P4 data planes with ML classifiers across distributed SD-IoT controllers. Khan et~al.~\cite{khan2022iiot} explore explainable deep learning for broader industrial IoT threat discovery. Although expressive, learned models demand labeled training corpora, incur inference overhead, and introduce opacity when operators must audit why a DHCP failover triggered an alert. \textsc{NetSpoof-Defense} instead encodes protocol invariants explicitly as bounded, auditable linear weights paired with deterministic 42-byte active cache healing.
+
+\subsection{Layer-7 DNS Forgery Resistance}
+Following Kaminsky's 2008 disclosure~\cite{kaminsky2008blackops}, standardization focused on expanding transaction entropy via UDP source-port randomization (RFC~5452)~\cite{hubert2009measures} and mixed-case query encoding (0x20-bit)~\cite{dagon2008increased}. Large-scale measurement studies confirmed substantial heterogeneity in resolver behavior and caching resilience~\cite{ager2010comparing}. Fragmentation attacks later demonstrated that IP-layer reassembly could bypass port randomization~\cite{herzberg2013fragmentation}.
+
+In the 2020--2021 period, Man et~al.~\cite{man2020saddns} revived off-path cache poisoning in SAD~DNS by exploiting ICMP port-unreachable side channels to infer open ephemeral UDP ports, while Jeitner and Shulman~\cite{jeitner2021injection} examined injection and payload-tunneling exposures across DNS parsing pipelines. Cryptographic defenses provide stronger guarantees: DNSSEC~\cite{arends2005dnssec} authenticates zone records end-to-end, DNS Cookies (RFC~7873)~\cite{eastlake2016domain,cloudflare_dns_cookies} provide lightweight shared-secret source validation, and DoT/DoH~\cite{hu2016dns,hoffman2018doh} encrypt recursive hops. However, incremental deployment gaps leave legacy LAN resolvers exposed. Our DNS integrity validator complements these mechanisms by observing raw wire transactions to catch unsolicited replies, duplicate-$\text{TxID}$ races, and anomalous TTL shifts with sub-20\,$\mu$s latency.
+
+\subsection{IEEE~802.11 Rogue AP and Management-Frame Security}
+Wireless protocol security has undergone intense scrutiny through KRACK~\cite{vanhoef2017krack}, Dragonblood~\cite{vanhoef2020dragonblood}, and FragAttacks~\cite{vanhoef2021fragment}, underscoring that even modern cryptographic specifications remain sensitive to implementation and transition-mode weaknesses. For Evil-Twin and rogue AP detection, Lin et~al.~\cite{lin2020rogueap} propose client-agnostic wireless fingerprinting using RF and timing features, while Yan et~al.~\cite{yan2022roguewifi} achieve real-time field identification of rogue Wi-Fi connections in overlapping urban environments. On the endpoint side, Hsu et~al.~\cite{hsu2022wpfd} introduce WPFD for active user-side Evil-Twin detection via packet-forwarding behavior. In contrast to active probing or heavy CSI hardware requirements, \textsc{NetSpoof-Defense} supports strictly passive Radiotap (DLT~127) ingestion and low-cost ESP32 UART telemetry, tracking BSSID conflicts, RSN downgrades, channel drift, RSSI step discontinuities, and sliding-window deauthentication bursts.
+
+\subsection{High-Speed Packet Processing Context}
+Kernel-bypass and programmable data planes such as XDP~\cite{hoiland2018xdp} enable multi-million-pps packet filtering directly in driver RX rings, while user-space Python frameworks favor rapid prototyping, portability, and zero-compilation auditability. Table~\ref{tab:related} compares \textsc{NetSpoof-Defense} against representative academic and production baselines across coverage, deployment prerequisites, active recovery, and latency class.
+
+\begin{table*}[t]
+\caption{Structured Comparison Against Representative Peer-Reviewed Literature and Production Baselines}
+\label{tab:related}
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{l c c c c c X}
+\toprule
+\textbf{System / Reference} & \textbf{Year} & \textbf{Layers Covered} & \textbf{Detection Paradigm} & \textbf{Active Heal} & \textbf{Host Safety} & \textbf{Primary Constraint / Gap} \\
+\midrule
+LBNL \textsc{arpwatch}~\cite{arpwatch_lbnl} & 2019 & L2 (ARP) & Passive DB diff & No & Passive & Alert-only; no DNS/802.11 or cache restoration. \\
+Cisco DAI~\cite{ciscodev_dai} & 2023 & L2 (ARP) & Switch DHCP snoop & Drop & Managed HW & Requires enterprise switch hardware; L2 only. \\
+Autoencoder ARP~\cite{sun2022arp} & 2022 & L2 (ARP) & Unsupervised NN & No & Offline/Tap & Requires training data; opaque alert rationale. \\
+P4-HLDMC~\cite{khedr2023p4hldmc} & 2023 & L2/L3 (SD-IoT) & Stateful P4 + ML & SDN rule & Data plane & Requires P4 switches \& multi-controller setup. \\
+DNS Cookies (BIND 9)~\cite{eastlake2016domain,cloudflare_dns_cookies} & 2016/24 & L7 (DNS) & Cryptographic MAC & Reject & Resolver & Requires server-client RFC~7873 support. \\
+SAD~DNS / Mitigations~\cite{man2020saddns} & 2020 & L3/L7 (DNS) & ICMP rate limit & No & Kernel & Targets off-path port inference; no L2/802.11. \\
+Client-Agnostic FP~\cite{lin2020rogueap} & 2020 & 802.11 & Wireless fingerprint & No & Sensor & Dedicated RF fingerprinting; no wired layers. \\
+Rogue WiFi in the Wild~\cite{yan2022roguewifi} & 2022 & 802.11 & Real-time ML/PHY & No & Field node & Wireless-only scope; higher model complexity. \\
+WPFD~\cite{hsu2022wpfd} & 2022 & 802.11 / L3 & Active fwd probe & No & Client & Active probing transmits extra client traffic. \\
+XDP/eBPF~\cite{hoiland2018xdp} & 2018 & L2--L4 (substrate) & Kernel bytecode & Drop/TX & Kernel & High performance; lacks built-in 802.11/DNS logic. \\
+\midrule
+\textbf{\textsc{NetSpoof-Defense} (Ours)} & \textbf{2026} & \textbf{L2 + L7 + 802.11} & \textbf{Stateful + bounded score} & \textbf{Yes (42\,B)} & \textbf{Enforced} & \textbf{CPython GIL caps single-process throughput.} \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+% =========================================================================
+\section{System and Protocol Design}
+\label{sec:design}
+% =========================================================================
+
+\figarchitecture
+
+Fig.~\ref{fig:arch} illustrates the end-to-end architecture of \textsc{NetSpoof-Defense}. All packet sources converge onto a unified frame-decoding and stateful monitoring core protected by reentrant mutual exclusion (\texttt{RLock}).
+
+\subsection{Host-Interface Isolation Safety Guard}
+Automated security research executed on connected hosts carries the risk of poisoning the default gateway or disrupting primary network interfaces. Before binding any raw \texttt{AF\_PACKET} (\texttt{ETH\_P\_ALL}) socket or creating virtual Ethernet (\texttt{veth}) pairs inside Linux network namespaces (\texttt{ip netns}), the isolation guard enforces three conjunctive preconditions for candidate interface $I$:
+\begin{enumerate}
+    \item \textbf{Allowlist Prefix:} $I$ must match an explicit isolated naming prefix (\texttt{nsd-}, \texttt{veth}, \texttt{dummy}, or \texttt{lo}).
+    \item \textbf{Non-Physical Backing:} The sysfs device descriptor path \texttt{/sys/class/net/$I$/device} must not exist, excluding PCIe and USB hardware NICs from injection.
+    \item \textbf{Default-Route Exclusion:} Parsing \texttt{/proc/net/route} must confirm that $I$ carries no active default gateway entry (\texttt{00000000}).
+\end{enumerate}
+Violation of any precondition aborts initialization prior to socket creation. In unprivileged environments lacking \texttt{CAP\_NET\_RAW}, the framework substitutes a kernel-backed \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} socket pair preserving exact Ethernet~II frame boundaries without touching kernel routing or interface tables.
+
+\subsection{Zero-Dependency Wire Codecs}
+To eliminate external C-extension fragility and prevent untrusted packet parsers from introducing opaque side effects, all frame serialization uses Python's standard \texttt{struct} module.
+
+\textbf{Ethernet~II and RFC~826 ARP (42 Bytes).} Fig.~\ref{fig:wire}(a) depicts the exact layout of a synthesized ARP frame: a 14-byte Ethernet~II header (\texttt{!6s6sH}: destination MAC, source MAC, EtherType \texttt{0x0806}) followed by the 28-byte ARP payload (\texttt{!HHBBH6s4s6s4s}: hardware type $1$, protocol type \texttt{0x0800}, address lengths $6$ and $4$, opcode $1$ or $2$, sender hardware/protocol addresses, and target hardware/protocol addresses). Corrective healing replies set the Ethernet destination to broadcast (\texttt{ff:ff:ff:ff:ff:ff}) or targeted victim MAC while asserting the pinned $\langle \text{IP}_G, \text{MAC}_G\rangle$ tuple.
+
+\textbf{IPv4, UDP, and RFC~1035 DNS.} IPv4 headers are parsed using the variable Internet Header Length field ($\text{IHL} = (\text{ver\_ihl} \land \text{0x0F}) \times 4$) with standard ones'-complement header checksum verification. DNS messages parse the 12-byte fixed header, extract the 16-bit $\text{TxID}$ and response flag bit, and decode variable-length labels with cycle-guarded pointer decompression: whenever a length octet matches $(\ell \land \text{0xC0}) = \text{0xC0}$, the 14-bit target offset is validated against message bounds and a visited-offset set to defeat malformed compression loops.
+
+\textbf{Radiotap (DLT~127) and IEEE~802.11 Management Frames.} The wireless codec reads the variable-length Radiotap header, iterates chained present-bitmask extension words (\texttt{0x80000000}), extracts channel frequency and dBm RSSI signal values when present, and parses the 802.11 frame control byte. Management subtypes for beacons (\texttt{0x80}), probe responses (\texttt{0x50}), disassociation (\texttt{0xA0}), and deauthentication (\texttt{0xC0}) are decoded into structured telemetry; non-management control and data frames are cleanly counted and bypassed without halting stream processing. For microcontroller offload, the codec also parses newline-delimited \texttt{ESP32\_WMON} JSON records emitted over passive 115{,}200-baud USB-UART.
+
+\figwirestate
+
+\subsection{Stateful ARP Binding Machine and Anomaly Scoring}
+Fig.~\ref{fig:wire}(b) shows the per-IP state transition machine governing Layer-2 monitoring. For each observed ARP packet $p$ arriving at timestamp $t$, the monitor evaluates three indicators against the authoritative gateway table $\mathcal{G}$, dynamic binding history $\mathcal{D}$, and per-sender sliding arrival window $\mathcal{W}_s$:
+\begin{itemize}
+    \item $\mathbb{I}_{\text{gw}}(p) \in \{0,1\}$ equals $1$ if $\text{SPA}(p) \in \mathcal{G}$ and $\text{SHA}(p) \neq \mathcal{G}[\text{SPA}(p)]$.
+    \item $\mathbb{I}_{\text{conflict}}(p) \in \{0,1\}$ equals $1$ if $\text{SPA}(p) \in \mathcal{D}$ and $\text{SHA}(p) \neq \mathcal{D}[\text{SPA}(p)]$.
+    \item $\Psi_{\text{rate}}(p) \in [0,1]$ scales linearly as the sender's unsolicited reply rate $r_s$ within window $W$ exceeds the configured threshold $r_{\max}$:
+    \begin{equation}
+        \Psi_{\text{rate}}(p) = \begin{cases}
+            0, & r_s \le r_{\max}, \\
+            \min\!\left(1.0,\; \dfrac{r_s - r_{\max}}{r_{\max}}\right), & r_s > r_{\max}.
+        \end{cases}
+    \end{equation}
+\end{itemize}
+The composite Layer-2 anomaly score is bounded in $[0,1]$:
+\begin{equation}
+    S_{\text{ARP}}(p) = \min\!\left(1.0,\; \alpha\,\mathbb{I}_{\text{gw}}(p) + \beta\,\mathbb{I}_{\text{conflict}}(p) + \gamma\,\Psi_{\text{rate}}(p)\right),
+    \label{eq:s_arp}
+\end{equation}
+with default calibrated weights $\alpha = 0.90$, $\beta = 0.70$, $\gamma = 0.25$, and decision threshold $\tau_{\text{ARP}} = 0.75$. Notice the operational design of these weights: any unauthorized claim against a pinned gateway immediately triggers $S_{\text{ARP}} \ge 0.90 \ge \tau_{\text{ARP}}$ on the very first packet, whereas a single benign DHCP or NIC-failover rebinding on a dynamic host produces $S_{\text{ARP}} = 0.70 < \tau_{\text{ARP}}$, preventing false alerts unless accompanied by elevated unsolicited burst rate ($\Psi_{\text{rate}} \ge 0.20$).
+
+\subsection{DNS Transaction-Race Validator}
+The DNS validator maintains a bounded pending-query table $\mathcal{Q}$ keyed by $(\text{TxID}, \text{QNAME})$ along with a baseline answer cache $\mathcal{C}$. Upon observing an outbound query, it inserts $(\text{TxID}, \text{QNAME}) \mapsto t_q$ into $\mathcal{Q}$. When a DNS response $R$ arrives:
+\begin{enumerate}
+    \item If $(\text{TxID}, \text{QNAME}) \notin \mathcal{Q}$ and no prior reply was recorded for that tuple, $R$ is classified as \emph{unsolicited} and flagged immediately.
+    \item If a response for $(\text{TxID}, \text{QNAME})$ has already been recorded within the active transaction window, $R$ triggers a \emph{duplicate/race} collision alert.
+    \item If the answer IP deviates sharply or TTL exhibits anomalous collapse relative to prior confirmed observations, an auxiliary anomaly score contribution is accrued.
+\end{enumerate}
+
+\subsection{IEEE~802.11 Beacon and Deauthentication Monitor}
+For each observed beacon or probe response $f$ advertising $(\text{SSID}, \text{BSSID}, \text{RSN}, c, \text{RSSI})$, the wireless monitor tracks a baseline profile per SSID and computes:
+\begin{equation}
+    \resizebox{0.94\columnwidth}{!}{$S_{802.11}(f) = \min\!\left(1.0,\; w_b\,\mathbb{I}_{\text{bssid}} + w_r\,\mathbb{I}_{\text{rsn}} + w_c\,\mathbb{I}_{\text{ch}} + w_s\,\mathbb{I}_{\Delta\text{RSSI}}\right),$}
+    \label{eq:s_wl}
+\end{equation}
+flagging Evil-Twin BSSID conflicts, RSN privacy downgrades (WPA2/WPA3 to open), unexpected channel drift, and abrupt signal-strength steps exceeding a configurable dBm delta. Deauthentication and disassociation frames are tracked separately in a 1.0\,s sliding window per BSSID; exceeding $r_{\text{deauth}} = 5.0\,\text{s}^{-1}$ raises a flood alert.
+
+\subsection{Active Auto-Healing Pipeline}
+Algorithm~\ref{alg:pipeline} formalizes the thread-safe packet evaluation and corrective broadcast loop. When $S_{\text{ARP}}(p) \ge \tau_{\text{ARP}}$ for a pinned gateway IP, the engine immediately serializes $B \in \{1,3,5\}$ authoritative 42-byte Ethernet~II + ARP reply frames and emits them onto the active frame sink to restore poisoned neighbor caches.
+
+\begin{algorithm}[t]
+\caption{Thread-Safe Packet Inspection and Active ARP Cache Auto-Healing}
+\label{alg:pipeline}
+\begin{algorithmic}[1]
+\Require Raw frame $F$, trusted gateways $\mathcal{G}$, thresholds $(\tau_{\text{ARP}}, \tau_{802.11}, r_{\text{deauth}})$, burst multiplicity $B$
+\Ensure Alert record (if anomalous) and optional $B$ corrective 42\,B frames on sink $\mathcal{S}$
+\State \textbf{acquire} reentrant lock $\mathcal{L}$
+\If{$F$ is Ethernet~II with EtherType \texttt{0x0806}}
+    \State $p \leftarrow \textsc{DecodeARP}(F)$
+    \State Update per-sender sliding window $\mathcal{W}_{\text{SHA}(p)}$ with $t_{\text{now}}$
+    \State $S \leftarrow \min(1.0, \alpha \mathbb{I}_{\text{gw}}(p) + \beta \mathbb{I}_{\text{conflict}}(p) + \gamma \Psi_{\text{rate}}(p))$
+    \If{$S \ge \tau_{\text{ARP}}$}
+        \State Record alert for $\langle \text{SPA}(p), \text{SHA}(p), S\rangle$
+        \If{$\text{SPA}(p) \in \mathcal{G}$}
+            \State $F_{\text{heal}} \leftarrow \textsc{EncodeARP}(\text{SPA}(p), \mathcal{G}[\text{SPA}(p)], \text{bcast})$
+            \For{$k = 1$ \textbf{to} $B$}
+                \State $\mathcal{S}.\textsc{Send}(F_{\text{heal}})$
+            \EndFor
+        \EndIf
+    \Else
+        \State Update dynamic binding $\mathcal{D}[\text{SPA}(p)] \leftarrow \text{SHA}(p)$
+    \EndIf
+\ElsIf{$F$ is IPv4/UDP port~53}
+    \State $m \leftarrow \textsc{DecodeDNS}(F)$
+    \State Validate query/response state against $(\mathcal{Q}, \mathcal{C})$
+    \If{unsolicited \textbf{or} duplicate $\text{TxID}$ race}
+        \State Record DNS integrity alert
+    \EndIf
+\ElsIf{$F$ is Radiotap (DLT~127) \textbf{or} \texttt{ESP32\_WMON}}
+    \State $w \leftarrow \textsc{Decode80211}(F)$ \Comment{Skip non-mgmt cleanly}
+    \If{$w$ is deauth/disassoc \textbf{and} rate($\mathcal{W}_{w.\text{bssid}}$) $> r_{\text{deauth}}$}
+        \State Record deauthentication flood alert
+    \ElsIf{$w$ is beacon/probe \textbf{and} $S_{802.11}(w) \ge \tau_{802.11}$}
+        \State Record Evil-Twin / downgrade alert
+    \EndIf
+\EndIf
+\State \textbf{release} lock $\mathcal{L}$
+\end{algorithmic}
+\end{algorithm}
+
+% =========================================================================
+\section{Security Analysis and Property-Based Verification}
+\label{sec:security}
+% =========================================================================
+
+We strictly separate conditional analytical arguments derived from our protocol equations from automated property-based verification executed against the implementation. Software test suites cannot establish universal mathematical proofs, and we never conflate the two.
+
+\subsection{Analytical Security Arguments}
+\textbf{Argument 1 (Immediate Gateway Impersonation Detection).} Under the assumption that the pinned gateway table $\mathcal{G}$ is intact prior to attack onset and the monitor observes Layer-2 traffic arriving at the victim segment, let $\mathcal{A}$ inject any ARP reply $P_{\text{poison}}$ claiming $\text{SPA} = \text{IP}_G \in \mathcal{G}$ with $\text{SHA} = \text{MAC}_{\mathcal{A}} \neq \mathcal{G}[\text{IP}_G]$. By Eq.~\eqref{eq:s_arp}, $\mathbb{I}_{\text{gw}}(P_{\text{poison}}) = 1$, yielding
+\begin{equation}
+    S_{\text{ARP}}(P_{\text{poison}}) \ge \alpha = 0.90 > \tau_{\text{ARP}} = 0.75.
+\end{equation}
+Thus detection is guaranteed on the first observed forged frame regardless of $\mathcal{A}$'s transmission rate.
+
+\textbf{Argument 2 (Bounded Benign-Churn Stability).} Consider a legitimate dynamic host $H_i \notin \mathcal{G}$ undergoing a single DHCP lease change or NIC failover. Since $\mathbb{I}_{\text{gw}} = 0$, $\mathbb{I}_{\text{conflict}} = 1$, and $r_s \le r_{\max}$ ($\Psi_{\text{rate}} = 0$), Eq.~\eqref{eq:s_arp} yields $S_{\text{ARP}} = \beta = 0.70 < \tau_{\text{ARP}} = 0.75$. Consequently, isolated non-burst host rebindings cannot trigger false-positive alarms under the calibrated threshold.
+
+\textbf{Argument 3 (DNS Race Observability Boundary).} Under our passive monitoring model, unsolicited responses are caught deterministically whenever no matching entry exists in $\mathcal{Q}$. For solicited queries, let both $R_{\text{forged}}$ and $R_{\text{auth}}$ reach the monitor. If $\Delta t < 0$, $R_{\text{auth}}$ establishes the legitimate record first, so the subsequent $R_{\text{forged}}$ is flagged with 0\% pre-alert cache poisoning. If $\Delta t > 0$, a stateless resolver may transiently accept $R_{\text{forged}}$, but the arrival of $R_{\text{auth}}$ strictly guarantees duplicate-$\text{TxID}$ detection within the active query window. Only an on-path adversary that completely suppresses $R_{\text{auth}}$ can evade passive collision detection.
+
+\textbf{Argument 4 (Bounded Clean-Cache Convergence Ratio).} Under alternating contention where each spoof frame triggers a corrective burst of $B$ authentic ARP frames arriving sequentially at the victim cache, the fraction of consecutive frame-arrival intervals during which the victim holds the authoritative gateway binding is lower-bounded by
+\begin{equation}
+    \rho_{\text{clean}}(B) = \frac{B}{B + 1}.
+    \label{eq:clean_ratio}
+\end{equation}
+Evaluating Eq.~\eqref{eq:clean_ratio} gives $0.500$ ($B=1$), $0.750$ ($B=3$), and $0.833$ ($B=5$), while the quiescent post-burst state is always clean.
+
+\subsection{Property-Based Automated Verification}
+Distinct from the analytical arguments above, we implemented an automated verification suite executing 396 randomized property trials across eight operational safety invariants (\texttt{INV-1}--\texttt{INV-8}). Table~\ref{tab:invariants} summarizes the checked properties and pass counts. Every invariant passed 100\% of its randomized trials under the Stage~5 implementation.
+
+\begin{table}[t]
+\caption{Property-Based Automated Verification Results (396 Trials)}
+\label{tab:invariants}
+\centering
+\scriptsize
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{llcc}
+\toprule
+\textbf{ID} & \textbf{Verified Operational Property} & \textbf{Trials} & \textbf{Pass} \\
+\midrule
+\texttt{INV-1} & Host interface isolation guard rejects NICs/default routes & 12 & 12/12 \\
+\texttt{INV-2} & All ARP, DNS, and 802.11 anomaly scores in $[0.0, 1.0]$ & 150 & 150/150 \\
+\texttt{INV-3} & Byte-exact wire codec round-trip (802.3/ARP/DNS/Radiotap) & 60 & 60/60 \\
+\texttt{INV-4} & Untrusted gateway claim triggers $S\ge0.90$ + 42\,B heal & 50 & 50/50 \\
+\texttt{INV-5} & Unsolicited DNS and duplicate TxID races always alert & 60 & 60/60 \\
+\texttt{INV-6} & Evil-Twin conflicts \& $>5$/s deauth trigger; $\le5$/s quiet & 40 & 40/40 \\
+\texttt{INV-7} & Non-mgmt 802.11 frames skipped without stream halt & 20 & 20/20 \\
+\texttt{INV-8} & \texttt{RLock} preserves exact 400/400 alerts (4 threads) & 4 & 4/4 \\
+\midrule
+\textbf{Total} & \textbf{8/8 Automated Safety Invariants Passed} & \textbf{396} & \textbf{396/396} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+% =========================================================================
+\section{Implementation and Experimental Setup}
+\label{sec:impl}
+% =========================================================================
+
+\textsc{NetSpoof-Defense} is implemented in Python~3.14 with zero runtime dependencies outside the standard library. The codebase comprises dedicated modules for Layer-2/L7 codecs, Radiotap/ESP32 wireless codecs, virtual network namespace management (\texttt{ip netns} / \texttt{veth} and \texttt{AF\_UNIX} \texttt{VirtualWirePair}), stateful monitors (ARP, DNS, 802.11), active healing, dynamic topology simulation, and the Stage~5 evaluation suite. A companion read-only ESP32 sketch streams passive promiscuous management-frame summaries over USB-UART without ever enabling Wi-Fi transmission. All unit and integration tests (26/26 tests under \texttt{pytest}) pass in 0.22\,s.
+
+\textbf{Hardware and Testbed Environment.} All quantitative benchmarks were executed on a 16-core Intel Core Ultra~9 285H host running Linux and Python~3.14.4. High-resolution timing used monotonic \texttt{time.perf\_counter()}. Live wireless capture validation used a dedicated secondary USB Wi-Fi adapter (Realtek RTL8188FTV, \texttt{phy\#1}) configured in monitor mode on channel~1 (2412\,MHz), leaving the host's primary wireless interface (\texttt{wlo1}) completely untouched. All wired packet-injection evaluations ran exclusively over isolated kernel \texttt{AF\_UNIX SOCK\_DGRAM} socket pairs or in-memory/PCAP playback streams.
+
+\textbf{Python/GIL vs.\ Native C/XDP Performance Considerations.} Because our implementation executes entirely in pure CPython bytecode without C extensions, per-frame parsing incurs Python object allocation, \texttt{struct.unpack} dispatch, and dictionary lookup overhead on the order of 8--23\,$\mu$s. In addition, multi-threaded execution shares the CPython Global Interpreter Lock (GIL), preventing linear multi-core scaling on CPU-bound packet inspection. We deliberately accept this trade-off for portability, safety, and auditability in control-plane labs and low-to-medium-rate IoT gateways, and we quantify the exact GIL saturation point in Section~\ref{sec:eval-gil}.
+
+% =========================================================================
 \section{Empirical Evaluation}
-Table~\ref{tab:eval} summarizes single-thread Python 3.14.4 benchmarks measured with \texttt{time.perf\_counter()}.
+\label{sec:eval}
+% =========================================================================
 
-\begin{table}[htbp]
-\caption{NetSpoof-Defense Wire \& Wireless Ingestion Latency}
-\begin{center}
-\resizebox{\columnwidth}{!}{%
-\begin{tabular}{lcccc}
-\toprule
-\textbf{Pipeline Mode} & \textbf{Mean ($\mu$s)} & \textbf{P99 ($\mu$s)} & \textbf{Throughput} & \textbf{Det.} \\
-\midrule
-State Machine + Heal & 32.01 & 56.17 & 31,157 pkt/s & 100\% \\
-Raw Eth Decode + Heal & 43.21 & 73.97 & 23,092 frm/s & 100\% \\
-VirtualWirePair IPC & 30.62 & 45.49 & 32,543 frm/s & 100\% \\
-PCAP Mixed ARP+DNS & 14.97 & 40.60 & 63,880 frm/s & 100\% \\
-Radiotap + BeaconMon & 19.26 & 30.30 & 51,270 frm/s & 100\% \\
-Radiotap PCAP (DLT 127) & 2.81 & 6.71 & 86,585 frm/s & 100\% \\
-ESP32 UART (Sim) & 2.67 & 4.98 & 121,691 frm/s & 100\% \\
-\bottomrule
-\end{tabular}
-}
-\label{tab:eval}
-\end{center}
-\end{table}
+We organize our evaluation into six empirical studies, focusing on root-cause explanations of observed distributions rather than merely restating tabular numbers.
 
-\subsection{Live Monitor-Mode RF Capture \& Dynamic Topology Stress}
-Using a dedicated secondary USB 802.11 adapter (Realtek RTL8188FTV on channel~1 / 2412~MHz, leaving the host primary \texttt{wlo1} interface untouched), \texttt{RadiotapPcapSource} processed 250 live \texttt{DLT\_IEEE802\_11\_RADIO} frames in 1.29~ms, decoding 52 management frames (45 beacons, 9 unique SSIDs, 10 BSSIDs) and skipping 198 non-management frames without error. Table~\ref{tab:topo} reports multi-vector wire-encoded stress results from \texttt{DynamicTopologySimulator} across 8--128 hosts (2,000 events/run, 25\% attack ratio).
+\subsection{Single-Run Baseline and Live RF Capture Validation}
+Initial Stage~1--3 single-thread baselines established microsecond-scale responsiveness across all seven ingestion paths: in-memory ARP state-machine plus healing (32.01\,$\mu$s mean, 56.17\,$\mu$s $P_{99}$, 31{,}157\,pkt/s), raw Ethernet decode-and-heal (43.21\,$\mu$s, 23{,}092\,frm/s), full-duplex \texttt{VirtualWirePair} IPC round-trip (30.62\,$\mu$s, 32{,}543\,frm/s), mixed ARP/DNS PCAP replay (14.97\,$\mu$s, 63{,}880\,frm/s), Radiotap plus beacon monitoring (19.26\,$\mu$s, 51{,}270\,frm/s), Radiotap DLT~127 PCAP streaming (2.81\,$\mu$s eval, 86{,}585\,frm/s), and simulated ESP32 UART ingestion (2.67\,$\mu$s eval, 121{,}691\,frm/s). Every mode achieved 100.0\% detection across its test corpus.
 
-\begin{table}[htbp]
-\caption{Dynamic Multi-Host Topology Stress Evaluation (2,000 Wire Events/Run)}
-\begin{center}
-\resizebox{\columnwidth}{!}{%
-\begin{tabular}{ccccccc}
-\toprule
-\textbf{Hosts} & \textbf{TPR} & \textbf{FPR} & \textbf{Heal\%} & \textbf{Mean ($\mu$s)} & \textbf{P99 ($\mu$s)} & \textbf{EPS} \\
-\midrule
-8 & 100.00\% & 0.00\% & 100.00\% & 84.55 & 254.23 & 21,506.8 \\
-24 & 100.00\% & 0.00\% & 100.00\% & 70.10 & 149.16 & 25,584.8 \\
-64 & 100.00\% & 0.00\% & 100.00\% & 70.27 & 148.50 & 25,550.2 \\
-128 & 100.00\% & 0.00\% & 100.00\% & 70.24 & 149.44 & 25,522.5 \\
-\bottomrule
-\end{tabular}
-}
-\label{tab:topo}
-\end{center}
-\end{table}
+On the physical 2.4\,GHz RF channel (channel~1 / 2412\,MHz, RTL8188FTV monitor interface), the decoder ingested 250 live \texttt{DLT\_IEEE802\_11\_RADIO} frames in 1.29\,ms, extracting 52 management frames (45 beacons, 7 probes) across 9 unique SSIDs and 10 BSSIDs while cleanly skipping 198 non-management data and control frames. The monitor flagged two SSID-to-BSSID divergence events corresponding to an expected dual-BSSID access-point deployment on the captured band.
 
-\subsection{Quantile Dispersion, Threshold Ablation \& Poison Recovery}
-Across 20 independent trials ($n=250$/trial) on a 16-core Intel Core Ultra 9 285H under Python 3.14.4 (Table~\ref{tab:disp}), 95\% Student-$t$ confidence intervals remain tightly bounded: ARP state-plus-healing averages $8.17~\mu\text{s}$ ($[8.01, 8.33]~\mu\text{s}$, $122{,}421.5~\text{ops/s}$), raw Ethernet ARP decode-plus-heal $23.24~\mu\text{s}$ ($[23.07, 23.40]~\mu\text{s}$), and full-duplex \texttt{VirtualWirePair} (\texttt{AF\_UNIX SOCK\_DGRAM}) IPC round-trip $42.68~\mu\text{s}$ ($[42.47, 42.89]~\mu\text{s}$, $P_{99}/P_{50}=1.21\times$).
+\subsection{20-Trial Quantile Dispersion and Confidence Intervals}
+\figdispersion
 
-\begin{table}[htbp]
-\caption{20-Trial Quantile Dispersion \& 95\% Student-$t$ Confidence Intervals}
-\begin{center}
+To eliminate single-run thermal or scheduler bias, we executed 20 independent trials of 250 samples each across the six core pipelines (Table~\ref{tab:disp} and Fig.~\ref{fig:disp}).
+
+\begin{table}[t]
+\caption{20-Trial Quantile Dispersion and 95\% Student-$t$ Confidence Intervals ($n=250$/trial)}
+\label{tab:disp}
+\centering
+\scriptsize
 \resizebox{\columnwidth}{!}{%
 \begin{tabular}{lccccc}
 \toprule
-\textbf{Pipeline} & \textbf{Mean ($\mu$s)} & \textbf{95\% CI ($\mu$s)} & \textbf{P50 / IQR} & \textbf{P99 ($\mu$s)} & \textbf{Ops/s} \\
+\textbf{Pipeline Mode} & \textbf{Mean ($\mu$s)} & \textbf{95\% CI ($\mu$s)} & \textbf{P50 / IQR} & \textbf{P99 ($\mu$s)} & \textbf{Ops/s} \\
 \midrule
-ARP State + Heal & 8.17 & [8.01, 8.33] & 8.20 / 3.41 & 13.91 & 122,421.5 \\
-Raw Eth ARP + Heal & 23.24 & [23.07, 23.40] & 23.35 / 3.49 & 30.06 & 43,037.0 \\
-VirtualWirePair IPC & 42.68 & [42.47, 42.89] & 42.55 / 3.77 & 51.32 & 23,428.9 \\
-DNS Wire Race & 19.69 & [19.64, 19.73] & 19.49 / 0.74 & 24.90 & 50,789.0 \\
-Radiotap + Beacon & 11.29 & [11.24, 11.34] & 11.11 / 0.37 & 15.48 & 88,597.4 \\
-ESP32 UART + Beacon & 8.89 & [8.82, 8.95] & 8.74 / 0.32 & 13.76 & 112,520.0 \\
+ARP State + Heal & 8.17 & [8.01, 8.33] & 8.20 / 3.41 & 13.91 & 122{,}421.5 \\
+Raw Eth ARP + Heal & 23.24 & [23.07, 23.40] & 23.35 / 3.49 & 30.06 & 43{,}037.0 \\
+VirtualWirePair IPC & 42.68 & [42.47, 42.89] & 42.55 / 3.77 & 51.32 & 23{,}428.9 \\
+DNS Wire Race & 19.69 & [19.64, 19.73] & 19.49 / 0.74 & 24.90 & 50{,}789.0 \\
+Radiotap + Beacon & 11.29 & [11.24, 11.34] & 11.11 / 0.37 & 15.48 & 88{,}597.4 \\
+ESP32 UART + Beacon & 8.89 & [8.82, 8.95] & 8.74 / 0.32 & 13.76 & 112{,}520.0 \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
 }
-\label{tab:disp}
-\end{center}
 \end{table}
 
-Under 400-event benign ARP churn (DHCP MAC rebindings and 2~pkt/s keepalives), $\tau_{\text{ARP}} \le 0.65$ produced 16.67\% FPR whereas $\tau_{\text{ARP}}=0.75$ achieved 0.00\% FPR (100.00\% precision, $F_1=0.857$, $3.51~\mu\text{s}$ TTD). On 300 mixed 802.11 events, $\tau_{802.11}=0.70$ and $\text{max\_deauth}=5.0~\text{s}^{-1}$ achieved 100.00\% TPR and 0.00\% FPR ($F_1=1.000$). Over \texttt{VirtualWirePair} poison-recovery tests (25--500~pps), raising corrective broadcasts $B \in \{1,3,5\}$ increased the clean victim-cache ratio from 50.00\% ($62.00~\mu\text{s}$ TTH) to 75.00\% ($115.90~\mu\text{s}$) and 83.33\% ($166.44~\mu\text{s}$) at 500~pps. On wire DNS race matrices, \texttt{unsolicited} and \texttt{auth\_first} achieved 100.00\% detection with 0.00\% pre-alert poison, while \texttt{forged\_first} detected 100.00\% of races upon delayed $R_{\text{auth}}$ arrival ($36.66$--$37.57~\mu\text{s}$). Multi-thread \texttt{RLock} sweeps (4,000 frames) peaked at $39{,}792.8~\text{fps}$ ($w=2$) before CPython GIL contention reduced $w=16$ to $23{,}356.8~\text{fps}$ ($P_{99}/P_{50}=3.21\times$). Automated property-based verification passed 8/8 invariants (396/396 trials).
+\textbf{Root-Cause Analysis.} Comparing pipeline tiers directly isolates each architectural cost center:
+\begin{itemize}
+    \item \emph{Wire Codec Overhead:} Moving from in-memory ARP state evaluation (8.17\,$\mu$s) to raw Ethernet~II + RFC~826 decoding and healing serialization (23.24\,$\mu$s) adds 15.07\,$\mu$s, reflecting binary header unpacking, MAC/IP string formatting, and outbound 42-byte frame packing.
+    \item \emph{Kernel IPC Boundary:} Adding a full-duplex \texttt{AF\_UNIX SOCK\_DGRAM} round-trip raises latency from 23.24\,$\mu$s to 42.68\,$\mu$s (+19.44\,$\mu$s). Because kernel datagram socket copies are highly deterministic, this path exhibits the tightest relative tail ratio across all six pipelines ($P_{99}/P_{50} = 1.21\times$, $\text{CV} = 0.081$).
+    \item \emph{Pre-Parsed UART Advantage:} ESP32 JSON telemetry (8.89\,$\mu$s, $\text{IQR}=0.32\,\mu$s) outperforms raw Radiotap binary decoding (11.29\,$\mu$s) by 2.40\,$\mu$s because the microcontroller offloads bitmask traversal and fixed-header parsing before transmitting compact records.
+    \item \emph{Short-Path Relative Variance:} Although ARP State+Heal is fastest in absolute terms (8.17\,$\mu$s), it shows the highest coefficient of variation ($\text{CV} = 0.383$, $P_{99}/P_{50} = 1.70\times$). This occurs because the denominator is tiny while periodic Python garbage-collection and dictionary-resize micro-stalls remain constant in absolute microseconds.
+\end{itemize}
 
-\nocite{*}
+\subsection{Benign-Churn Threshold Ablation}
+\figablation
+
+Fig.~\ref{fig:ablation} plots detection performance across realistic mixed operational churn. For ARP (400 events: 240 benign including 40 single DHCP/NIC-failover rebindings and 2\,pkt/s keepalives, plus 160 attacks), setting $\tau_{\text{ARP}} \le 0.65$ catches all 160 attack events (100.00\% TPR) but misclassifies all 40 legitimate single-packet rebindings (16.67\% FPR, precision 80.00\%, $F_1=0.889$). Raising $\tau_{\text{ARP}}$ to the calibrated default $0.75$ drops FPR to exactly 0.00\% (100.00\% precision, $F_1=0.857$, mean TTD 3.51\,$\mu$s). This sharp step function reflects the discrete additive structure of Eq.~\eqref{eq:s_arp}: every gateway spoof scores $\ge 0.90$ and every bursty dynamic spoof scores $\ge 0.80$, whereas isolated non-burst dynamic shifts score exactly $0.70$. Further raising $\tau_{\text{ARP}}$ to $0.95$ crosses above $\alpha = 0.90$ and collapses TPR to 0.00\%, illustrating the hard ceiling induced by single-factor gateway scoring. Rate-limit sweeps confirm that increasing $r_{\max}$ from $1.0$--$3.0$ to $5.0\,\text{pkt/s}$ reduces TPR from 75.00\% to 50.00\% by tolerating moderate dynamic spoofing bursts.
+
+For IEEE~802.11 (300 events: 180 benign including RSSI fading and DFS channel changes, plus 120 attacks), $\tau_{802.11} \in [0.35, 0.70]$ achieves a flat optimum of 100.00\% TPR, 0.00\% FPR, and $F_1 = 1.000$ (mean TTD 7.26\,$\mu$s at $\tau_{802.11}=0.70$). Raising $\tau_{802.11}$ to $0.85$ drops TPR to 75.00\%, and $0.95$ drops it to 50.00\%. Similarly, increasing $r_{\text{deauth}}$ from $5.0\,\text{s}^{-1}$ to $8.0$--$12.0\,\text{s}^{-1}$ drops TPR from 100.00\% to 75.00\% as slower deauthentication floods slip beneath the sliding-window rate cap.
+
+\subsection{Active Poison Recovery and Broadcast Multiplicity}
+\figrecoverygil
+
+Over \texttt{VirtualWirePair} (\texttt{AF\_UNIX SOCK\_DGRAM}), we evaluated 200 injected gateway-poison frames per run across attacker rates $r_{\text{att}} \in \{25, 100, 250, 500\}\,\text{pps}$ and corrective broadcast bursts $B \in \{1, 3, 5\}$. Across all 12 configurations, detection reached 200/200 (100.00\%) and final post-run victim cache state was 100\% clean.
+
+As shown in Fig.~\ref{fig:recovery_gil}(a), the empirical clean-cache observation ratio closely tracks the analytical bound $B/(B+1)$ from Eq.~\eqref{eq:clean_ratio}: 50.00\% ($B=1$), 75.00\% ($B=3$), and 83.33\% ($B=5$), invariant across 25--500\,pps. However, mean time-to-heal (TTH) grows linearly with $B$ at 500\,pps: 62.00\,$\mu$s ($B=1$, $P_{99}=72.56\,\mu$s), 115.90\,$\mu$s ($B=3$, $P_{99}=129.35\,\mu$s), and 166.44\,$\mu$s ($B=5$, $P_{99}=180.89\,\mu$s). The incremental slope of roughly 26\,$\mu$s per additional frame pair reflects sequential socket \texttt{sendto}/\texttt{recvfrom} serialization inside the user-space loop. Meanwhile, varying attacker rate from 25\,pps to 500\,pps shifts TTH by less than 3.0\,$\mu$s for any fixed $B$, confirming that the user-space engine remains far below saturation at 500\,pps.
+
+\subsection{DNS Fast-Race Arrival-Order Matrix}
+Table~\ref{tab:dns_matrix} summarizes 1{,}200 wire-encoded DNS trials (100 trials per scenario and spoof burst size $\{1,4,8,16\}$).
+
+\begin{table}[t]
+\caption{Wire-Encoded DNS Race Detection Matrix (100 Trials/Cell)}
+\label{tab:dns_matrix}
+\centering
+\scriptsize
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Scenario (Burst $1\times$--$16\times$)} & \textbf{Det.\%} & \textbf{Pre-Alert\%} & \textbf{Mean TTD ($\mu$s)} & \textbf{P99 ($\mu$s)} \\
+\midrule
+\texttt{unsolicited} & 100.0\% & 0.0\% & 24.76--25.50 & 29.25--35.99 \\
+\texttt{auth\_first} ($\Delta t < 0$) & 100.0\% & 0.0\% & 19.88--20.37 & 25.44--26.44 \\
+\texttt{forged\_first} ($\Delta t > 0$) & 100.0\% & 100.0\% & 36.66--37.57 & 44.10--45.91 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\textbf{Root-Cause Analysis.} Two structural insights emerge. First, detection latency is essentially flat across $1\times$--$16\times$ spoof bursts because alerting fires on the \emph{first} conflicting packet, independent of trailing redundant frames. Second, \texttt{forged\_first} exhibits roughly 16.5\,$\mu$s higher mean TTD than \texttt{auth\_first} (36.66--37.57\,$\mu$s vs.\ 19.88--20.37\,$\mu$s) because the validator must process two full DNS decodes (accepting the forged reply into transaction state before catching the collision upon $R_{\text{auth}}$ arrival), whereas \texttt{auth\_first} validates cleanly and flags the very first spoof immediately. This empirically confirms Argument~3: passive duplicate-$\text{TxID}$ monitoring eliminates silent long-lived poisoning when $R_{\text{auth}}$ is observable, yet cannot prevent transient pre-alert acceptance when $\Delta t > 0$ without upstream cryptographic authentication such as DNS Cookies or DNSSEC.
+
+\subsection{Dynamic Multi-Host Topology Stress and Multi-Thread GIL Scaling}
+\label{sec:eval-gil}
+Under multi-vector wire-encoded stress across 8, 24, 64, and 128 dynamic hosts (2{,}000 events/run, 25\% attack ratio spanning ARP, DNS, Evil-Twin beacons, and deauth floods), \textsc{NetSpoof-Defense} sustained 100.00\% TPR, 0.00\% FPR, and 100.00\% ARP cache healing across every scale point. Throughput remained flat from 24 to 128 hosts (25{,}584.8 down to 25{,}522.5\,events/s; mean TTD 70.10--70.27\,$\mu$s; $P_{99}$ 148.50--149.44\,$\mu$s), confirming $O(1)$ hash-table lookup scaling with host count. The slightly higher TTD at 8 hosts (84.55\,$\mu$s, 21{,}506.8\,events/s) stems from higher per-host collision density concentrating rate-window updates and healing emissions on fewer active IP entries.
+
+Finally, Fig.~\ref{fig:recovery_gil}(b) compares \texttt{shared\_lock} (\texttt{RLock}) and \texttt{sharded} state modes across 4{,}000 Ethernet frames for $w \in \{1, 2, 4, 8, 16\}$ worker threads. Both modes triggered the exact expected 1{,}000/1{,}000 alerts at every worker count. Shared-lock throughput peaked at 39{,}792.8\,fps ($w=2$) before falling to 23{,}356.8\,fps at $w=16$ ($P_{99}/P_{50}=3.21\times$). Crucially, eliminating lock contention via per-thread sharded state did \emph{not} recover throughput at $w=16$ (22{,}922.8\,fps, $P_{99}/P_{50}=2.87\times$). This convergence proves that the primary bottleneck beyond $w=2$ is CPython GIL serialization and OS thread-scheduling overhead rather than application-level \texttt{RLock} contention.
+
+% =========================================================================
+\section{Discussion, Deployment, and Limitations}
+\label{sec:discussion}
+% =========================================================================
+
+\subsection{Real-World Deployment Architecture}
+For practical networks, \textsc{NetSpoof-Defense} deploys cleanly in two modes: (1) a \emph{dedicated sensor tap} attached to a switch SPAN/mirror port with read-only monitoring for DNS/802.11 and an explicit isolated egress interface for corrective ARP healing, and (2) a \emph{distributed edge node} pairing a host daemon with one or more passive ESP32 UART probes placed across physical RF zones. Because live RF validation used a secondary USB 802.11 interface while leaving the primary link untouched, operators can deploy wireless auditing incrementally without disrupting client connectivity.
+
+\subsection{Limitations and Threats to Validity}
+We identify five honest limitations affecting external validity and operational scope:
+\begin{enumerate}
+    \item \textbf{CPython GIL Throughput Ceiling.} Single-process Python execution plateaus around 23--40\,k\,fps under multi-thread contention, which is ample for SOHO, lab, and IoT subnets but insufficient for 10\,GbE+ enterprise cores. Scaling to line rate requires porting the hot path (wire parsing and ARP binding lookup) to C/Rust or eBPF/XDP~\cite{hoiland2018xdp} while retaining Python for policy orchestration.
+    \item \textbf{Active ARP Healing Race Window.} Emitting unauthenticated corrective 42-byte broadcasts restores caches rapidly ($\approx$62--166\,$\mu$s) but cannot prevent an aggressive attacker from overwriting the victim cache between bursts, and high $B$ values increase broadcast traffic on busy VLANs. Where managed switches exist, DAI remains superior at enforcing drop-before-forward semantics.
+    \item \textbf{Single-Packet Dynamic Host Rebinding Trade-Off.} At $\tau_{\text{ARP}}=0.75$, single-packet non-burst spoofs targeting dynamic hosts ($S=0.70$) are intentionally suppressed to eliminate DHCP-renewal false positives. Closing this gap requires integrating authoritative DHCP-lease telemetry.
+    \item \textbf{Passive DNS Transient Acceptance.} When $\Delta t > 0$ (\texttt{forged\_first}), passive monitoring detects 100\% of races upon delayed $R_{\text{auth}}$ arrival, yet a stateless resolver has already transiently cached the forged record. True prevention requires cryptographic end-to-end validation (DNSSEC, DoT/DoH, or RFC~7873 DNS Cookies).
+    \item \textbf{Static RF Environment Sample.} Our live \texttt{DLT\_IEEE802\_11\_RADIO} capture covers 250 frames on a single 2.4\,GHz channel (channel~1). Broader multi-channel hopping across crowded 5\,GHz and 6\,GHz Wi-Fi~6/7 environments with high client mobility represents necessary follow-on fieldwork.
+\end{enumerate}
+
+% =========================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+% =========================================================================
+
+We presented \textsc{NetSpoof-Defense}, a multi-layer spoofing analysis and real-time state-machine defense framework spanning Layer-2 ARP, Layer-7 DNS, and IEEE~802.11 management frames. By coupling zero-dependency binary wire codecs with strict host-interface isolation guards, bounded mathematical scoring, and deterministic 42-byte cache auto-healing, the system delivers interpretable, microsecond-scale mitigation without relying on opaque training corpora or disrupting host connectivity. Across 20-trial quantile dispersion sweeps, benign-churn threshold ablations, virtual-wire poison recovery experiments, DNS arrival-order matrices, 128-host topology stress runs, live secondary-NIC RF capture, and 396 randomized property-based verification trials, \textsc{NetSpoof-Defense} demonstrates calibrated 0.00\% false-positive rates under operational churn alongside sub-170\,$\mu$s healing convergence. Our concurrency root-cause analysis directly isolates CPython GIL saturation as the dominant scaling boundary, pointing naturally toward hybrid eBPF/XDP fast-path offload for high-throughput enterprise deployments.
+
 \bibliographystyle{IEEEtran}
 \bibliography{references}
 
