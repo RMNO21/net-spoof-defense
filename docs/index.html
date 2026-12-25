@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NetSpoof-Defense: Multi-Layer Adversarial Spoofing Analysis and Real-Time State-Machine Mitigation Across Ethernet, DNS, and IEEE 802.11</title>
+  <meta name="description" content="Local area networks continue to depend on legacy discovery, naming, and wireless management protocols designed without cryptographic origin authentication. Specifically, the Address Resolution Protocol (ARP, RFC 826), unencrypted Domain Name System transactions (DNS, RFC 1035), and pre-association I">
+  <meta name="citation_title" content="NetSpoof-Defense: Multi-Layer Adversarial Spoofing Analysis and Real-Time State-Machine Mitigation Across Ethernet, DNS, and IEEE 802.11">
+  <meta name="citation_author" content="Tondro, Raman">
+  <meta name="citation_publication_date" content="2026/12/25">
+  <meta name="citation_pdf_url" content="https://raw.githubusercontent.com/RMNO21/net-spoof-defense/main/paper/paper.pdf">
+  <meta name="citation_keywords" content="Address Resolution Protocol (ARP); DNS cache poisoning; IEEE 802.11 security; Evil-Twin detection; stateful anomaly detection; active cache healing; virtual network namespaces; man-in-the-middle defense">
+  <style>
+    body {
+      font-family: Georgia, "Times New Roman", serif;
+      max-width: 780px;
+      margin: 2.5rem auto;
+      padding: 0 1.25rem;
+      line-height: 1.62;
+      color: #1f2328;
+      background: #ffffff;
+    }
+    h1 { font-size: 1.6rem; line-height: 1.3; margin-bottom: 0.4rem; }
+    .meta { color: #57606a; font-size: 0.95rem; margin-bottom: 1.5rem; }
+    .links a {
+      display: inline-block;
+      margin-right: 0.75rem;
+      margin-bottom: 0.5rem;
+      padding: 0.35rem 0.75rem;
+      border: 1px solid #d0d7de;
+      border-radius: 4px;
+      color: #0969da;
+      text-decoration: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 0.88rem;
+    }
+    .links a:hover { background: #f6f8fa; }
+    h2 { font-size: 1.15rem; margin-top: 1.8rem; border-bottom: 1px solid #eaeef2; padding-bottom: 0.25rem; }
+    pre {
+      background: #f6f8fa;
+      border: 1px solid #d0d7de;
+      border-radius: 4px;
+      padding: 0.85rem;
+      overflow-x: auto;
+      font-size: 0.84rem;
+      line-height: 1.45;
+    }
+    footer { margin-top: 2.5rem; font-size: 0.85rem; color: #57606a; border-top: 1px solid #eaeef2; padding-top: 0.75rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>NetSpoof-Defense: Multi-Layer Adversarial Spoofing Analysis and Real-Time State-Machine Mitigation Across Ethernet, DNS, and IEEE 802.11</h1>
+    <p class="meta">Raman Tondro &middot; Version 1.0.0 &middot; 2026-12-25 &middot; Apache-2.0 License</p>
+    <div class="links">
+      <a href="https://raw.githubusercontent.com/RMNO21/net-spoof-defense/main/paper/paper.pdf">PDF Preprint</a>
+      <a href="https://github.com/RMNO21/net-spoof-defense">Source Code &amp; Benchmarks</a>
+      <a href="https://github.com/RMNO21/net-spoof-defense/releases/tag/v1.0.0">Release v1.0.0</a>
+    </div>
+  </header>
+
+  <section>
+    <h2>Abstract</h2>
+    <p>Local area networks continue to depend on legacy discovery, naming, and wireless management protocols designed without cryptographic origin authentication. Specifically, the Address Resolution Protocol (ARP, RFC 826), unencrypted Domain Name System transactions (DNS, RFC 1035), and pre-association IEEE 802.11 management frames permit on-link and off-path adversaries to divert traffic, inject forged records, or disrupt client connectivity with minimal resource expenditure. We present NetSpoof-Defense, a unified multi-layer monitoring and active recovery framework that couples zero-dependency wire-format codecs with stateful binding verification, bounded composite anomaly scoring, and deterministic cache auto-healing across wired Ethernet, isolated kernel virtual networks, offline packet traces, and passive microcontroller wireless telemetry. Every live capture path enforces strict host-interface isolation against routing tables and device descriptors before opening raw sockets, preventing unintended perturbation of production network links. We evaluate NetSpoof-Defense across five progressive experimental phases on a 16-core Intel Core Ultra 9 285H host under Python 3.14.4, supplemented by live DLT_IEEE802_11_RADIO capture from a dedicated secondary USB 802.11 interface (Realtek RTL8188FTV, 2412 MHz). Across 20-trial dispersion sweeps (n=250 samples per trial), 95% Student-t confidence intervals remain tightly bounded: in-memory ARP verification and healing averages 8.17 μs (122,421.5 ops/s), raw Ethernet decode-and-heal 23.24 μs (43,037.0 ops/s), full-duplex AF_UNIX IPC round-trip 42.68 μs (P_99/P_50=1.21x), DNS wire race detection 19.69 μs, Radiotap beacon monitoring 11.29 μs, and passive ESP32 UART telemetry ingestion 8.89 μs. Under realistic benign operational churn, calibrated thresholds (tau_ARP=0.75, tau_802.11=0.70) suppress false positives to 0.00%. Over virtual wire contention at 500 pps, increasing corrective broadcast multiplicity B in \1,3,5\ elevates victim clean-cache observation ratios from 50.00% to 83.33% while maintaining 100% final cache cleanliness. Multi-thread scaling experiments expose CPython Global Interpreter Lock (GIL) saturation near 23.4 k fps at 16 workers, directly motivating kernel-offload deployment paths such as XDP. We strictly distinguish analytical security arguments from property-based automated verification, validating 8/8 safety invariants across 396 randomized trials.</p>
+    <p><strong>Keywords:</strong> Address Resolution Protocol (ARP), DNS cache poisoning, IEEE 802.11 security, Evil-Twin detection, stateful anomaly detection, active cache healing, virtual network namespaces, man-in-the-middle defense</p>
+  </section>
+
+  <section>
+    <h2>BibTeX Citation</h2>
+    <pre>@misc{tondro2026net,
+  author = {Tondro, Raman},
+  title = {NetSpoof-Defense: Multi-Layer Adversarial Spoofing Analysis and Real-Time State-Machine Mitigation Across Ethernet, DNS, and IEEE 802.11},
+  year = {2026},
+  note = {Preprint, version 1.0.0},
+  url = {https://github.com/RMNO21/net-spoof-defense}
+}</pre>
+  </section>
+
+  <footer>
+    <p>Contact: <a href="mailto:tondroraman83@gmail.com">tondroraman83@gmail.com</a> &middot; <a href="https://github.com/RMNO21">github.com/RMNO21</a></p>
+  </footer>
+</body>
+</html>
