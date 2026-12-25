@@ -1,5 +1,7 @@
 # 🛡️ NetSpoof-Defense: Adversarial Network Spoofing Analysis & Real-Time State-Machine Mitigation
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25630158.svg)](https://doi.org/10.5281/zenodo.25630158)
+
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Python: 3.10+](https://img.shields.io/badge/Python-3.10%2B-brightgreen.svg)](https://www.python.org/)
 [![Academic: Paper Ready](https://img.shields.io/badge/Paper-IEEE_Format-orange.svg)](paper/paper.md)

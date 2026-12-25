@@ -7,6 +7,7 @@ authors:
     alias: RMNO21
     email: tondroraman83@gmail.com
 version: 1.0.0
+doi: "10.5281/zenodo.25630158"
 date-released: 2026-12-25
 license: Apache-2.0
 repository-code: "https://github.com/RMNO21/net-spoof-defense"
