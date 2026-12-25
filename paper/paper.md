@@ -47,7 +47,7 @@ For Layer-7 DNS fast-response racing, letting $\Delta t = t(R_{\text{auth}}) - t
 
 ## 3. Related Work
 
-NetSpoof-Defense is compared in the IEEEtran manuscript (`paper/paper.tex`, Table I) against 10 peer-reviewed and production baselines across 34 verified BibTeX references (`paper/references.bib`), including LBNL `arpwatch`, Cisco DAI, Autoencoder ARP (Sun et al., CCNC 2022), P4-HLDMC (Khedr et al., IEEE Access 2023), RFC 7873 DNS Cookies / BIND 9, SAD DNS (Man et al., ACM CCS 2020), Client-Agnostic Wireless Fingerprinting (Lin et al., IEEE PerCom 2020), Rogue WiFi in the Wild (Yan et al., IEEE IoT-J 2022), WPFD (Hsu et al., Applied Sciences 2022), and XDP/eBPF (Høiland-Jørgensen et al., ACM CoNEXT 2018).
+NetSpoof-Defense is compared in the IEEEtran manuscript (`paper/paper.tex`, Table I) against 10 peer-reviewed and production baselines across 34 verified BibTeX references (`paper/references.bib`), including LBNL `arpwatch`, Cisco DAI, Autoencoder ARP (Sun et al., CCNC 2022), P4-HLDMC (Khedr et al., MDPI Mathematics 2023), RFC 7873 DNS Cookies / BIND 9, SAD DNS (Man et al., ACM CCS 2020), Client-Agnostic Wireless Fingerprinting (Lin et al., IEEE PerCom 2020), Rogue WiFi in the Wild (Yan et al., IEEE IoT-J 2022), WPFD (Hsu et al., Applied Sciences 2022), and XDP/eBPF (Høiland-Jørgensen et al., ACM CoNEXT 2018).
 
 ---
 
